@@ -1,0 +1,9 @@
+node_modules
+.next
+storage
+.env
+.env.local
+*.tsbuildinfo
+next-env.d.ts
+sdk/dist
+public/widget.js

@@ -1,0 +1,19 @@
+{
+  "name": "@mahukaa/tryon",
+  "version": "0.1.0",
+  "description": "Add Mahukaa AI virtual try-on to any store: a typed API client for your server and a Try on button for your pages.",
+  "type": "module",
+  "license": "MIT",
+  "sideEffects": false,
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": { "types": "./dist/index.d.ts", "default": "./dist/index.js" },
+    "./widget": { "types": "./dist/widget.d.ts", "default": "./dist/widget.js" }
+  },
+  "files": ["dist", "README.md"],
+  "engines": { "node": ">=18" },
+  "scripts": {
+    "build": "tsc -p tsconfig.json && esbuild src/browser.ts --bundle --minify --format=iife --target=es2019 --outfile=../public/widget.js"
+  }
+}

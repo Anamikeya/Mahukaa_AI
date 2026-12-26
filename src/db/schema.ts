@@ -1,0 +1,121 @@
+import { boolean, datetime, index, int, json, mysqlTable, text, uniqueIndex, varchar } from "drizzle-orm/mysql-core";
+import type { SizeRow } from "@/lib/size";
+
+const id = () => int("id").autoincrement().primaryKey();
+const publicId = () => varchar("public_id", { length: 32 }).notNull();
+const created = () => datetime("created_at").notNull().$defaultFn(() => new Date());
+
+export type Measurements = { bust?: number; waist?: number; hip?: number };
+export type PhotoCheck = { tips: string[] };
+
+/** One login for everyone. A person becomes a brand owner by creating a brand. */
+export const users = mysqlTable("users", {
+  id: id(),
+  email: varchar("email", { length: 190 }).notNull(),
+  password: varchar("password", { length: 100 }).notNull(),
+  name: varchar("name", { length: 80 }).notNull(),
+  isAdmin: boolean("is_admin").notNull().default(false),
+  /** Raised on password reset, which signs out every existing session. */
+  sessionVersion: int("session_version").notNull().default(1),
+  /** When the person agreed to photo processing and confirmed they are 18 or older. */
+  consentAt: datetime("consent_at"),
+  measurements: json("measurements").$type<Measurements>(),
+  createdAt: created(),
+}, (t) => [uniqueIndex("users_email").on(t.email)]);
+
+export const resets = mysqlTable("password_resets", {
+  id: id(),
+  userId: int("user_id").notNull(),
+  tokenHash: varchar("token_hash", { length: 64 }).notNull(),
+  expiresAt: datetime("expires_at").notNull(),
+}, (t) => [uniqueIndex("resets_token").on(t.tokenHash)]);
+
+export const brands = mysqlTable("brands", {
+  id: id(),
+  ownerId: int("owner_id").notNull(),
+  name: varchar("name", { length: 80 }).notNull(),
+  slug: varchar("slug", { length: 80 }).notNull(),
+  website: varchar("website", { length: 255 }),
+  /** pending | approved | suspended. Only approved brands appear in the public wardrobe. */
+  status: varchar("status", { length: 12 }).notNull().default("pending"),
+  inWardrobe: boolean("in_wardrobe").notNull().default(true),
+  /** Sites allowed to show the Try on pop-up. */
+  domains: json("domains").$type<string[]>().notNull(),
+  sizeChart: json("size_chart").$type<SizeRow[]>().notNull(),
+  plan: varchar("plan", { length: 12 }).notNull().default("trial"),
+  /** trial | active | past_due | cancelled | house (billed outside the platform; quota resets monthly) */
+  billing: varchar("billing", { length: 12 }).notNull().default("trial"),
+  periodStart: datetime("period_start").notNull(),
+  periodEnd: datetime("period_end").notNull(),
+  subscriptionId: varchar("subscription_id", { length: 60 }),
+  createdAt: created(),
+}, (t) => [uniqueIndex("brands_slug").on(t.slug), uniqueIndex("brands_owner").on(t.ownerId)]);
+
+export const apiKeys = mysqlTable("api_keys", {
+  id: id(),
+  brandId: int("brand_id").notNull(),
+  kind: varchar("kind", { length: 6 }).notNull(), // secret | public
+  hash: varchar("hash", { length: 64 }).notNull(),
+  /** Whole key for public keys, first characters for secret ones. */
+  display: varchar("display", { length: 60 }).notNull(),
+  lastUsedAt: datetime("last_used_at"),
+  createdAt: created(),
+}, (t) => [uniqueIndex("keys_hash").on(t.hash), index("keys_brand").on(t.brandId)]);
+
+export const garments = mysqlTable("garments", {
+  id: id(),
+  publicId: publicId(),
+  brandId: int("brand_id").notNull(),
+  /** The brand's own product code. Cleared on delete so it can be used again. */
+  sku: varchar("sku", { length: 100 }),
+  title: varchar("title", { length: 200 }).notNull(),
+  category: varchar("category", { length: 8 }).notNull(), // full | top | bottom
+  tags: varchar("tags", { length: 300 }).notNull().default(""),
+  /** In paise. */
+  price: int("price"),
+  productUrl: varchar("product_url", { length: 500 }),
+  image: varchar("image", { length: 60 }).notNull(),
+  status: varchar("status", { length: 8 }).notNull().default("active"), // active | hidden | deleted
+  createdAt: created(),
+}, (t) => [uniqueIndex("garments_public").on(t.publicId), uniqueIndex("garments_sku").on(t.brandId, t.sku), index("garments_status").on(t.status, t.brandId)]);
+
+export const photos = mysqlTable("photos", {
+  id: id(),
+  publicId: publicId(),
+  userId: int("user_id").notNull(),
+  file: varchar("file", { length: 60 }).notNull(),
+  check: json("photo_check").$type<PhotoCheck>().notNull(),
+  createdAt: created(),
+}, (t) => [uniqueIndex("photos_public").on(t.publicId), index("photos_user").on(t.userId)]);
+
+export const tryons = mysqlTable("tryons", {
+  id: id(),
+  publicId: publicId(),
+  brandId: int("brand_id").notNull(),
+  garmentId: int("garment_id").notNull(),
+  source: varchar("source", { length: 8 }).notNull(), // wardrobe | widget | api
+  userId: int("user_id"),
+  guestId: varchar("guest_id", { length: 32 }),
+  photoId: int("photo_id"),
+  /** Set when this piece was added on top of an earlier look. */
+  baseId: int("base_id"),
+  ip: varchar("ip", { length: 64 }),
+  status: varchar("status", { length: 12 }).notNull().default("processing"), // processing | completed | failed | deleted
+  result: varchar("result", { length: 60 }),
+  error: text("error"),
+  saved: boolean("saved").notNull().default(false),
+  createdAt: created(),
+}, (t) => [uniqueIndex("tryons_public").on(t.publicId), index("tryons_brand").on(t.brandId, t.createdAt), index("tryons_user").on(t.userId, t.createdAt), index("tryons_guest").on(t.guestId, t.createdAt), index("tryons_created").on(t.createdAt)]);
+
+/** A shopper pressing "Buy": what a brand is paying for, so it is on their dashboard. */
+export const clicks = mysqlTable("clicks", {
+  id: id(),
+  brandId: int("brand_id").notNull(),
+  garmentId: int("garment_id").notNull(),
+  createdAt: created(),
+}, (t) => [index("clicks_brand").on(t.brandId, t.createdAt)]);
+
+export type User = typeof users.$inferSelect;
+export type Brand = typeof brands.$inferSelect;
+export type Garment = typeof garments.$inferSelect;
+export type Tryon = typeof tryons.$inferSelect;

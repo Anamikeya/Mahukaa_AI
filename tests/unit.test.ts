@@ -1,0 +1,87 @@
+import { createHmac } from "node:crypto";
+import { describe, expect, it } from "vitest";
+import { planChange, validHmac } from "@/lib/billing";
+import { mixBrands, searchClothes } from "@/lib/closet";
+import { parseCsv } from "@/lib/csv";
+import { cleanPerson, fetchImage, isPublicIp } from "@/lib/images";
+import { safeNext } from "@/lib/next";
+import { isLive, quotaStart } from "@/lib/plans";
+import { DEFAULT_CHART, suggestSize } from "@/lib/size";
+import { checkSigned, isFileName, signedUrl } from "@/lib/storage";
+import sharp from "sharp";
+
+describe("size suggestion", () => {
+  const size = (b: object, c = "full") => suggestSize(b, DEFAULT_CHART, c)?.size ?? null;
+  it("matches a chart row exactly", () => expect(suggestSize({ bust: 36, waist: 30, hip: 39 }, DEFAULT_CHART, "full")).toMatchObject({ size: "M", exact: true }));
+  it("goes up rather than too tight", () => expect(size({ bust: 37.2, waist: 31.2, hip: 40.2 })).toBe("L"));
+  it("ignores hips for tops and bust for bottoms", () => { expect(size({ bust: 34, waist: 28, hip: 45 }, "top")).toBe("S"); expect(size({ bust: 45, waist: 28, hip: 37 }, "bottom")).toBe("S"); });
+  it("does not invent a size", () => { expect(size({ bust: 60, waist: 55, hip: 62 })).toBeNull(); expect(size({})).toBeNull(); expect(suggestSize(null, DEFAULT_CHART, "full")).toBeNull(); expect(suggestSize({ bust: 36 }, [], "full")).toBeNull(); });
+});
+
+describe("plans", () => {
+  const now = new Date("2026-12-26T00:00:00Z"), day = 86_400_000, at = (d: number) => new Date(now.getTime() + d * day);
+  const b = (o: object) => ({ status: "approved", plan: "starter", billing: "active", periodStart: at(-10), periodEnd: at(20), ...o });
+  it("knows when a brand may use try-on", () => {
+    expect(isLive(b({}), now)).toBe(true);
+    expect(isLive(b({ billing: "trial", periodEnd: at(-1) }), now)).toBe(false);
+    expect(isLive(b({ billing: "past_due", periodEnd: at(-2) }), now)).toBe(true);
+    expect(isLive(b({ billing: "past_due", periodEnd: at(-4) }), now)).toBe(false);
+    expect(isLive(b({ billing: "cancelled", periodEnd: at(-1) }), now)).toBe(false);
+    expect(isLive(b({ billing: "house", periodEnd: at(-900) }), now)).toBe(true);
+    expect(isLive(b({ status: "suspended", billing: "house" }), now)).toBe(false);
+  });
+  it("resets house quotas each month", () => expect(quotaStart(b({ billing: "house" }), now).toISOString()).toBe("2026-12-01T00:00:00.000Z"));
+});
+
+describe("razorpay", () => {
+  const ids = { starter: "plan_s", growth: "plan_g", scale: undefined }, brand = { id: 7, subscriptionId: "sub_new" };
+  const sub = (o: object) => ({ id: "sub_new", plan_id: "plan_g", status: "active", current_start: 1_800_000_000, current_end: 1_802_592_000, notes: { brand_id: "7" }, ...o });
+  it("turns on the paid plan for the paid period", () => expect(planChange(brand, sub({}), ids)).toMatchObject({ plan: "growth", billing: "active", periodEnd: new Date(1_802_592_000_000) }));
+  it("ignores other brands, unknown plans and old subscriptions ending", () => {
+    expect(planChange(brand, sub({ notes: { brand_id: "8" } }), ids)).toBeNull();
+    expect(planChange(brand, sub({ plan_id: "plan_x" }), ids)).toBeNull();
+    expect(planChange(brand, sub({ id: "sub_old", status: "cancelled" }), ids)).toBeNull();
+    expect(planChange(brand, sub({ status: "created" }), ids)).toBeNull();
+  });
+  it("marks failed and cancelled plans", () => { expect(planChange(brand, sub({ status: "halted" }), ids)).toEqual({ billing: "past_due" }); expect(planChange(brand, sub({ status: "cancelled" }), ids)).toEqual({ billing: "cancelled" }); });
+  it("checks signatures", () => { const s = createHmac("sha256", "k").update("a|b").digest("hex"); expect(validHmac("a|b", s, "k")).toBe(true); expect(validHmac("a|c", s, "k")).toBe(false); expect(validHmac("a|b", s, undefined)).toBe(false); expect(validHmac("a|b", "", "k")).toBe(false); });
+});
+
+describe("closet", () => {
+  const row = (id: number, brand: number, title: string, price: number | null = null, tags = "") => ({ g: { id, title, tags, price, category: "full" }, b: { id: brand, name: `Brand${brand}` } });
+  it("takes turns between brands", () => expect(mixBrands([row(1, 2, "a"), row(2, 1, "b"), row(3, 1, "c"), row(4, 1, "d")]).map((r) => r.g.id)).toEqual([4, 1, 3, 2]));
+  it("understands words and a budget", () => {
+    const all = [row(1, 1, "Red Anarkali", 249900, "wedding"), row(2, 1, "Red Kurta", 99900), row(3, 1, "Blue Gown", 500000, "wedding")];
+    expect(searchClothes(all, "red under ₹1,500").map((r) => r.g.id)).toEqual([2]);
+    expect(searchClothes(all, "something for a wedding below 3k").map((r) => r.g.id)).toEqual([1]);
+    expect(searchClothes(all, "green")).toEqual([]);
+  });
+});
+
+describe("safety", () => {
+  it("blocks private addresses", async () => {
+    for (const ip of ["127.0.0.1", "10.1.2.3", "169.254.169.254", "192.168.1.1", "172.20.0.1", "100.64.0.1", "0.0.0.0", "::1", "fd00::1", "fe80::1", "::ffff:127.0.0.1", "64:ff9b::7f00:1", "2002:7f00:1::"]) expect(isPublicIp(ip), ip).toBe(false);
+    for (const ip of ["8.8.8.8", "2606:4700::1111"]) expect(isPublicIp(ip), ip).toBe(true);
+    for (const u of ["http://example.com/a.jpg", "https://127.0.0.1/a.jpg", "https://[::1]/a.jpg", "https://localhost/a.jpg", "https://2130706433/a.jpg", "https://a:b@example.com/a.jpg", "https://example.com:8443/a.jpg", "file:///etc/passwd"]) await expect(fetchImage(u), u).rejects.toThrow("image_url");
+  });
+  it("signs private links", () => {
+    const name = "abcdef0123456789-photo.jpg", q = new URL(signedUrl(name), "http://x").searchParams;
+    expect(checkSigned(name, q.get("e"), q.get("s"))).toBe(true);
+    expect(checkSigned("other0123456789-photo.jpg", q.get("e"), q.get("s"))).toBe(false);
+    expect(checkSigned(name, String(Number(q.get("e")) + 1), q.get("s"))).toBe(false);
+    expect(checkSigned(name, "1", q.get("s"))).toBe(false);
+  });
+  it("refuses odd file names and outside redirects", () => {
+    for (const n of ["../../.env", "a/b.jpg", "..jpg", "photo.jpg.exe"]) expect(isFileName(n)).toBe(false);
+    for (const n of ["//evil.com", "/\\evil.com", "https://evil.com", "javascript:alert(1)", undefined]) expect(safeNext(n)).toBe("/tryon");
+    expect(safeNext("/dashboard/start")).toBe("/dashboard/start");
+  });
+  it("strips location data and refuses non-photos", async () => {
+    const withExif = await sharp({ create: { width: 400, height: 500, channels: 3, background: "#888" } }).withExif({ IFD0: { Copyright: "secret" } }).jpeg().toBuffer();
+    expect((await sharp(withExif).metadata()).exif).toBeDefined();
+    expect((await sharp(await cleanPerson(withExif)).metadata()).exif).toBeUndefined();
+    await expect(cleanPerson(Buffer.from("<svg xmlns='http://www.w3.org/2000/svg' width='500' height='500'/>"))).rejects.toThrow("JPG");
+    await expect(cleanPerson(Buffer.from("hello"))).rejects.toThrow("JPG");
+  });
+  it("reads CSV files with quotes", () => expect(parseCsv('\uFEFFSKU,Title,Image URL\r\nA1,"Red, ""long"" kurta",https://x\r\n\r\n')).toEqual([{ sku: "A1", title: 'Red, "long" kurta', image_url: "https://x" }]));
+});

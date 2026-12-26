@@ -1,0 +1,18 @@
+# Development database only. In production, point DATABASE_URL at the host's MySQL.
+services:
+  db:
+    image: mariadb:11.4
+    container_name: mahukaa-ai-mysql
+    ports: ["127.0.0.1:3308:3306"]
+    environment:
+      MARIADB_DATABASE: mahukaa_ai
+      MARIADB_USER: mahukaa
+      MARIADB_PASSWORD: mahukaa_dev
+      MARIADB_RANDOM_ROOT_PASSWORD: "1"
+    volumes: ["db:/var/lib/mysql"]
+    healthcheck:
+      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+      interval: 2s
+      retries: 30
+volumes:
+  db:

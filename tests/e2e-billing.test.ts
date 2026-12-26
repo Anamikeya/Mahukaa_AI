@@ -4,6 +4,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { Mahukaa } from "../sdk/src/index";
 import { db } from "../src/db";
 import { brands, tryons } from "../src/db/schema";
+import { PLANS } from "../src/lib/plans";
 import { BASE, cleanUp, makeBrand, Person, pic } from "./helpers";
 
 let owner: Person, api: Mahukaa, pk = "", brandId = 0;
@@ -20,8 +21,9 @@ describe("limits and billing", () => {
     expect(r.filter((x) => x.status === "rejected").every((x) => (x as PromiseRejectedResult).reason.code === "quota_used")).toBe(true);
   });
   it("starts a fresh allowance on a paid plan and stops when it ends", async () => {
+    await new Promise((r) => setTimeout(r, 1600)); // dates are stored in whole seconds
     expect((await owner.call("/api/brand/billing", { json: { action: "subscribe", plan: "starter" } })).body.mode).toBe("mock");
-    expect(await api.usage()).toMatchObject({ plan: "starter", active: true, tryons: { used: 0, limit: 300 } });
+    expect(await api.usage()).toMatchObject({ plan: "starter", active: true, tryons: { used: 0, limit: PLANS.starter.tryons } });
     expect((await owner.call("/api/brand/billing", { json: { action: "cancel" } })).status).toBe(200); expect((await api.usage()).active).toBe(true);
     await db.update(brands).set({ periodEnd: new Date(Date.now() - 1000) }).where(eq(brands.id, brandId));
     await expect(api.tryons.create({ garment: "RED/01", personImage: await pic("#def"), consent: true })).rejects.toMatchObject({ status: 402, code: "plan_inactive" });

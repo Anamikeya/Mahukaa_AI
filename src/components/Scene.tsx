@@ -22,14 +22,14 @@ function useLayout() {
   const { viewport, size } = useThree();
   const w = viewport.width, h = viewport.height, tall = size.width / size.height < 1.05;
   return useMemo(() => {
+    const px = size.height / h;
     if (tall) {
-      const px = size.height / h, top = 122 / px, room = h - top - (size.width < 640 ? 252 : 160) / px, mh = Math.min(room * 0.54, w * 1.3), k = (room - mh - 14 / px) / 2.3;
+      const top = 18 / px, room = h - 30 / px, mh = Math.min(room * 0.56, w * 1.3), k = (room - mh - 14 / px) / 2.3;
       return { tall, w, mirror: { x: 0, y: h / 2 - top - mh / 2, h: mh }, box: { x: 0, y: h / 2 - top - room + 1.12 * k, k, w: w / k - 0.1, h: 2.0 } };
     }
-    // Fit between the header and the piece card, whatever the window height.
-    const top = 76, bottom = 150, px = size.height / h, k = Math.min((size.height - top - bottom) / px / 4.25, w / 9.4), y = (bottom - top) / 2 / px - 0.06 * k;
+    const k = Math.min((h - 44 / px) / 4.25, w / 10), y = -0.06 * k;
     return { tall, w, mirror: { x: -3.0 * k, y, h: 3.75 * k }, box: { x: 1.62 * k, y, k, w: 5.5, h: 3.75 } };
-  }, [w, h, tall, size.height, size.width]);
+  }, [w, h, tall, size.height]);
 }
 type Layout = ReturnType<typeof useLayout>;
 

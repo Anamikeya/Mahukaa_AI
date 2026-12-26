@@ -1,16 +1,27 @@
 import "server-only";
-import type { Measurements } from "@/db/schema";
+import type { Brand, Measurements } from "@/db/schema";
+import { canSell } from "./plans";
 import { suggestSize, type SizeAdvice } from "./size";
 import { garmentUrl } from "./storage";
 import { publicClothes } from "./tryon";
 
-export type Piece = { id: string; title: string; brand: string; brandSlug: string; category: string; tags: string[]; price: number | null; image: string; buy: boolean; size: SizeAdvice | null };
+export type Piece = { id: string; title: string; brand: string; brandSlug: string; category: string; tags: string[]; price: number | null; image: string; buy: boolean; featured: boolean; size: SizeAdvice | null };
 type Row = Awaited<ReturnType<typeof publicClothes>>[number];
 
 export const piece = ({ g, b }: Row, m?: Measurements | null): Piece => ({
   id: g.publicId, title: g.title, brand: b.name, brandSlug: b.slug, category: g.category, tags: g.tags ? g.tags.split(",") : [], price: g.price == null ? null : g.price / 100,
-  image: garmentUrl(g.image), buy: !!g.productUrl, size: suggestSize(m, b.sizeChart, g.category),
+  image: garmentUrl(g.image), buy: canBuy(g, b), featured: isFeatured(g), size: suggestSize(m, b.sizeChart, g.category),
 });
+
+/** A piece can be bought through the seller's own page, or ordered from them on WhatsApp. */
+export const canBuy = (g: { productUrl: string | null }, b: Pick<Brand, "whatsapp" | "wallet" | "billing">) => !!(g.productUrl || b.whatsapp) && canSell(b);
+export const isFeatured = (g: { featuredUntil: Date | null }, now = Date.now()) => !!g.featuredUntil && g.featuredUntil.getTime() > now;
+/** Paid spots go first, keeping the order otherwise. */
+export const featuredFirst = <T extends { g: { featuredUntil: Date | null } }>(rows: T[]) => { const now = Date.now(); return [...rows.filter((r) => isFeatured(r.g, now)), ...rows.filter((r) => !isFeatured(r.g, now))]; };
+export const shopPath = (slug: string) => `/shop/${slug}`;
+
+/** Most pieces sent to the browser at once. */
+export const PAGE = 240;
 
 /** Takes turns between brands, newest first, so one big catalogue cannot bury the others. */
 export function mixBrands<T extends { b: { id: number }; g: { id: number } }>(rows: T[]): T[] {

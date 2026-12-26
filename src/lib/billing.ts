@@ -14,7 +14,7 @@ export function paymentMode(): "razorpay" | "mock" {
 const planIds = () => ({ starter: process.env.RAZORPAY_PLAN_STARTER, growth: process.env.RAZORPAY_PLAN_GROWTH, scale: process.env.RAZORPAY_PLAN_SCALE });
 
 type Sub = { id: string; plan_id: string; status: string; current_start: number | null; current_end: number | null; notes?: { brand_id?: string } };
-async function razorpay<T>(path: string, init?: { method: string; body: object }): Promise<T> {
+export async function razorpay<T>(path: string, init?: { method: string; body: object }): Promise<T> {
   const { RAZORPAY_KEY_ID: id, RAZORPAY_KEY_SECRET: key } = process.env;
   if (!id || !key) throw new HttpError(503, "Payments are not set up yet.", "payments_off");
   const r = await fetch(`https://api.razorpay.com/v1${path}`, {

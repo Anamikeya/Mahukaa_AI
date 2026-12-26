@@ -1,5 +1,6 @@
 node_modules
 .next
+.next-test
 storage
 .env
 .env.local
@@ -7,3 +8,4 @@ storage
 next-env.d.ts
 sdk/dist
 public/widget.js
+public/vision

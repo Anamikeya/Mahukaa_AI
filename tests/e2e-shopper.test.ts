@@ -2,8 +2,8 @@ import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { Mahukaa } from "../sdk/src/index";
 import { db } from "../src/db";
-import { brands, clicks, users } from "../src/db/schema";
-import { cleanUp, mail, makeBrand, Person, run } from "./helpers";
+import { brands, clicks, tryons, users } from "../src/db/schema";
+import { cleanUp, mail, makeBrand, Person, pic, run } from "./helpers";
 
 const shopper = new Person(), stranger = new Person();
 let api: Mahukaa, brandId = 0, gid = "", photoId = "", lookId = "", lookUrl = "";
@@ -46,6 +46,52 @@ describe("shopper wardrobe", () => {
     const mix = await shopper.call("/api/looks", { json: { garment: gid, look: lookId } }); expect(mix.status).toBe(202);
     expect((await shopper.done(mix.body.look.id)).status).toBe("completed");
   });
+  let editUrl = "";
+  it("edits a look in layers", async () => {
+    const at = `/api/looks/${lookId}/edits`;
+    expect((await shopper.call(at, { json: { prompt: "gold bag", area: "brush" } })).status).toBe(400);
+    const strokes = [{ r: 40, p: [500, 500, 600, 520] }], made = await shopper.call(at, { json: { prompt: "gold bag", area: "brush", strokes } }); expect(made.status, JSON.stringify(made.body)).toBe(202);
+    const edit = made.body.look.id; expect((await shopper.done(edit)).status).toBe("completed");
+    expect((await shopper.call(at, { json: { prompt: "garden", area: "background", on: "nope" } })).status).toBe(404);
+    const design = { layers: [{ kind: "ai", id: "a", edit, name: "gold bag", area: "brush", strokes, on: true, opacity: 0.8 }, { kind: "text", id: "b", text: "Hi", x: 0.5, y: 0.9, size: 9, color: "#ffffff", on: true, opacity: 1 }], tune: { light: 110, contrast: 100, colour: 100 } };
+    expect((await shopper.call(at, { method: "PUT", json: design })).status).toBe(200);
+    expect((await shopper.call(at, { method: "PUT", json: { ...design, tune: { light: 900 } } })).status).toBe(400);
+    const saved = (await shopper.call(at)).body; expect(saved.design).toEqual(design); expect(saved.edits).toHaveLength(1); editUrl = saved.edits[0].image_url;
+    const looks = (await shopper.call("/api/looks")).body.looks; expect(looks.some((l: { id: string }) => l.id === edit)).toBe(false); expect(looks.find((l: { id: string }) => l.id === lookId).edited).toBe(true);
+    for (const o of [{}, { method: "PUT", json: design }, { json: { prompt: "garden", area: "background" } }]) expect((await stranger.call(at, o)).status).toBe(404);
+    expect((await shopper.call("/api/looks", { json: { garment: gid, look: edit } })).status).toBe(404);
+  });
+  it("saves pieces for later", async () => {
+    expect((await new Person().call("/api/likes", { json: { garment: gid, on: true } })).status).toBe(401);
+    for (let i = 0; i < 2; i++) expect((await shopper.call("/api/likes", { json: { garment: gid, on: true } })).status).toBe(200);
+    expect((await shopper.call("/api/likes")).body.ids).toEqual([gid]);
+    expect((await stranger.call("/api/likes")).body.ids).toEqual([]);
+    await shopper.call("/api/likes", { json: { garment: gid, on: false } });
+    expect((await shopper.call("/api/likes")).body.ids).toEqual([]);
+  });
+  it("chats with the stylist and writes a post", async () => {
+    const chat = await shopper.call("/api/stylist", { json: { messages: [{ role: "user", text: "hello" }, { role: "assistant", text: "Hi! What is the occasion?" }, { role: "user", text: "anarkali for a wedding" }] } });
+    expect(chat.status, JSON.stringify(chat.body)).toBe(200); expect(chat.body.reply.length).toBeGreaterThan(5);
+    expect(chat.body.pieces.some((x: { id: string }) => x.id === gid)).toBe(true);
+    expect((await shopper.call("/api/stylist", { json: { messages: [{ role: "assistant", text: "hi" }] } })).status).toBe(400);
+    const post = await shopper.call(`/api/looks/${lookId}/post`, { json: { tone: "fun" } });
+    expect(post.body.caption).toContain("Test Anarkali"); expect(post.body.hashtags.length).toBeGreaterThan(0);
+    expect((await stranger.call(`/api/looks/${lookId}/post`, { json: { tone: "fun" } })).status).toBe(404);
+  });
+  it("shares a look by link until the shopper stops", async () => {
+    const at = `/api/looks/${lookId}/share`, visitor = new Person();
+    expect((await stranger.call(at, { method: "POST" })).status).toBe(404);
+    const link = (await shopper.call(at, { method: "POST" })).body.url as string, page = new URL(link).pathname;
+    expect((await shopper.call(at, { method: "POST" })).body.url).toBe(link); // the same link every time
+    expect((await shopper.call("/api/looks")).body.looks.find((l: { id: string }) => l.id === lookId).share).toBe(link);
+    const seen = await visitor.call(page); expect(seen.status).toBe(200); expect(seen.body).toContain("Test Anarkali"); expect(seen.body).not.toContain(mail("shopper"));
+    expect((await visitor.call(`${page}/image`)).status).toBe(200);
+    expect((await visitor.call(`/go/${gid}?from=share`)).status).toBe(302);
+    expect((await db.select().from(clicks).where(eq(clicks.brandId, brandId))).map((c) => c.source)).toEqual(["share"]);
+    expect((await stranger.call(at, { method: "DELETE" })).status).toBe(404);
+    expect((await shopper.call(at, { method: "DELETE" })).status).toBe(200);
+    for (const u of [page, `${page}/image`]) expect((await visitor.call(u)).status).toBe(404);
+  });
   it("keeps photos and looks private", async () => {
     expect((await stranger.call(`/api/looks/${lookId}`)).status).toBe(404);
     expect((await stranger.call("/api/looks", { json: { garment: gid, photo: photoId } })).status).toBe(404);
@@ -53,10 +99,50 @@ describe("shopper wardrobe", () => {
     expect((await stranger.call(lookUrl.split("?")[0])).status).toBe(404);
     await expect(api.tryons.get(lookId)).rejects.toMatchObject({ status: 404 }); // not even the brand
   });
-  it("counts Buy presses", async () => { const r = await shopper.call(`/go/${gid}`); expect(r.status).toBe(302); expect(r.headers.get("location")).toBe("https://shop.example.com/red"); expect((await db.select().from(clicks).where(eq(clicks.brandId, brandId))).length).toBe(1); });
+  it("gives sellers a shop page and WhatsApp orders", async () => {
+    const seller = await new Person().join("seller"), visitor = new Person();
+    expect((await seller.call("/api/brand", { json: { name: `E2E NoSite ${run}` } })).status).toBe(400); // needs a way to be reached
+    expect((await seller.call("/api/brand", { json: { name: `E2E NoSite ${run}`, whatsapp: "98765 43210" } })).status).toBe(201);
+    const [b] = await db.select().from(brands).where(eq(brands.name, `E2E NoSite ${run}`)); expect(b).toMatchObject({ whatsapp: "919876543210", website: null });
+    const fd = new FormData(); fd.set("title", "Handloom Kurta"); fd.set("category", "top"); fd.set("price", "899"); fd.set("photo", new File([new Uint8Array(await pic("#06a"))], "k.jpg", { type: "image/jpeg" }));
+    const made = await seller.call("/api/brand/garments", { form: fd }); expect(made.status, JSON.stringify(made.body)).toBe(201);
+    expect((await visitor.call(`/shop/${b.slug}`)).status).toBe(404); // not reviewed yet
+    await db.update(brands).set({ status: "approved" }).where(eq(brands.id, b.id));
+    const shop = await visitor.call(`/shop/${b.slug}`); expect(shop.status).toBe(200); expect(shop.body).toContain("Handloom Kurta"); expect(shop.body).not.toContain("9876543210");
+    const go = await visitor.call(`/go/${made.body.garment.id}`); expect(go.status).toBe(302);
+    const to = new URL(go.headers.get("location")!); expect(to.origin + to.pathname).toBe("https://wa.me/919876543210"); expect(to.searchParams.get("text")).toContain("Handloom Kurta (₹899)");
+    // Fees: free in the trial, then ₹5 a press from the wallet, once per shopper per piece per day.
+    const wallet = async () => (await db.select().from(brands).where(eq(brands.id, b.id)))[0], gidS = made.body.garment.id as string, act = (json: object) => seller.call("/api/brand/wallet", { json });
+    expect((await wallet()).wallet).toBe(0);
+    await db.update(brands).set({ billing: "active", periodEnd: new Date(Date.now() + 864e5) }).where(eq(brands.id, b.id));
+    const buyer = new Person(); for (let i = 0; i < 2; i++) expect((await buyer.call(`/go/${gidS}`)).status).toBe(302); // the second press is free
+    expect((await new Person().call(`/go/${gidS}`)).status).toBe(302);
+    expect((await wallet()).wallet).toBe(-1000);
+    expect((await act({ action: "tryons" })).body.error.code).toBe("wallet_low");
+    expect((await act({ action: "add", amount: 7 })).status).toBe(400);
+    expect((await act({ action: "add", amount: 1000 })).body.mode).toBe("mock");
+    expect((await act({ action: "tryons" })).status).toBe(200); expect(await wallet()).toMatchObject({ wallet: 100000 - 1000 - 49900, bonusTryons: 50 });
+    expect((await act({ action: "feature", garment: gidS })).status).toBe(200);
+    expect((await visitor.call("/api/closet")).body.pieces[0]).toMatchObject({ id: gidS, featured: true }); // paid spots come first
+    expect((await stranger.call("/api/brand/wallet", { json: { action: "feature", garment: gidS } })).status).toBeGreaterThanOrEqual(400);
+    // Extra try-ons are used once the plan's own are gone.
+    await db.update(brands).set({ plan: "trial", billing: "active" }).where(eq(brands.id, b.id));
+    await db.insert(tryons).values(Array.from({ length: 25 }, (_, i) => ({ publicId: `${run}fill${String(i).padStart(2, "0")}`.padEnd(32, "0").slice(0, 32), brandId: b.id, garmentId: 0, source: "api", status: "completed" })));
+    const extra = await shopper.call("/api/looks", { json: { garment: gidS, photo: photoId } }); expect(extra.status, JSON.stringify(extra.body)).toBe(202);
+    expect((await wallet()).bonusTryons).toBe(49);
+    // A wallet too far below zero switches Buy off, and it comes back when money is added.
+    await db.update(brands).set({ wallet: -20000 }).where(eq(brands.id, b.id));
+    expect((await new Person().call(`/go/${gidS}`)).status).toBe(404);
+    await act({ action: "add", amount: 500 });
+    expect((await new Person().call(`/go/${gidS}`)).status).toBe(302);
+    expect((await seller.call("/api/brand", { method: "PATCH", json: { whatsapp: "12" } })).status).toBe(400);
+    expect((await seller.call("/api/brand", { method: "PATCH", json: { whatsapp: null, about: "Handmade in Jaipur" } })).status).toBe(200);
+    expect((await visitor.call(`/go/${made.body.garment.id}`)).status).toBe(404);
+  });
+  it("counts Buy presses", async () => { const r = await shopper.call(`/go/${gid}`); expect(r.status).toBe(302); expect(r.headers.get("location")).toBe("https://shop.example.com/red"); expect((await db.select().from(clicks).where(eq(clicks.brandId, brandId))).length).toBe(2); });
   it("really deletes", async () => {
     expect((await shopper.call(`/api/looks/${lookId}`, { method: "DELETE" })).status).toBe(200);
-    expect((await shopper.call(lookUrl)).status).toBe(404);
+    for (const u of [lookUrl, editUrl]) expect((await shopper.call(u)).status).toBe(404); // its edits go too
     expect((await shopper.call("/api/auth/delete", { json: { password: "correct-horse" } })).status).toBe(200);
     expect((await shopper.call("/api/photos")).status).toBe(401);
     expect((await db.select().from(users).where(eq(users.email, mail("shopper")))).length).toBe(0);

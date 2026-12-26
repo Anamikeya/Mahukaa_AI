@@ -29,6 +29,7 @@ export function PlanPicker({ plans, current, canCancel, mock, email }: { plans: 
       {mock && <p className="rounded-xl bg-blush p-3">Test mode: choosing a plan turns it on without charging anyone.</p>}
       <Alert>{error}</Alert>
       <ul className="grid gap-4 md:grid-cols-3">{plans.map((p) => <li key={p.id} className={`grid gap-3 rounded-2xl bg-white p-6 ${current === p.id ? "ring-2 ring-brand" : ""}`}><h2 className="text-2xl">{p.name}</h2><p><span className="display text-4xl">{rupees(p.price)}</span> a month</p><p className="text-muted">{p.tryons.toLocaleString("en-IN")} try-ons a month<br />Up to {p.clothes.toLocaleString("en-IN")} clothes</p><button className="btn mt-auto" disabled={!!busy || current === p.id} onClick={() => choose(p.id)}>{current === p.id ? "Your plan" : busy === p.id ? "Opening…" : `Choose ${p.name}`}</button></li>)}</ul>
+      <p className="text-muted">Prices do not include GST. AI edits shoppers make to a look count as try-ons.</p>
       {canCancel && <button className="min-h-11 justify-self-start text-muted underline" onClick={async () => { if (!confirm("Cancel your plan? It keeps working until the end of the period you have paid for.")) return; try { await api("/api/brand/billing", { json: { action: "cancel" } }); router.refresh(); } catch (x) { setError(message(x)); } }}>Cancel plan</button>}
     </>
   );

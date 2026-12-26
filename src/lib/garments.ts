@@ -26,7 +26,7 @@ type Patch = z.infer<typeof GarmentPatch>;
 
 export const publicGarment = (g: Garment) => ({
   id: g.publicId, sku: g.sku, title: g.title, category: g.category, tags: g.tags ? g.tags.split(",") : [], price: g.price == null ? null : g.price / 100,
-  product_url: g.productUrl, image_url: garmentUrl(g.image), status: g.status,
+  product_url: g.productUrl, image_url: garmentUrl(g.image), status: g.status, featured_until: g.featuredUntil && g.featuredUntil > new Date() ? g.featuredUntil.toISOString() : null,
 });
 const columns = (p: Patch) => ({
   ...(p.sku !== undefined && { sku: p.sku }), ...(p.title !== undefined && { title: p.title }), ...(p.category !== undefined && { category: p.category }),

@@ -1,4 +1,5 @@
 import { boolean, datetime, index, int, json, mysqlTable, text, uniqueIndex, varchar } from "drizzle-orm/mysql-core";
+import type { Design } from "@/lib/layers";
 import type { SizeRow } from "@/lib/size";
 
 const id = () => int("id").autoincrement().primaryKey();
@@ -36,6 +37,13 @@ export const brands = mysqlTable("brands", {
   name: varchar("name", { length: 80 }).notNull(),
   slug: varchar("slug", { length: 80 }).notNull(),
   website: varchar("website", { length: 255 }),
+  /** Digits with country code. Sellers without a website take orders on WhatsApp. */
+  whatsapp: varchar("whatsapp", { length: 15 }),
+  about: varchar("about", { length: 200 }),
+  /** Prepaid money for Buy-press fees, extra try-ons and featured spots, in paise. May dip below zero by a small allowance. */
+  wallet: int("wallet").notNull().default(0),
+  /** Extra try-ons bought from the wallet. Used once the plan's own try-ons run out; they do not expire. */
+  bonusTryons: int("bonus_tryons").notNull().default(0),
   /** pending | approved | suspended. Only approved brands appear in the public wardrobe. */
   status: varchar("status", { length: 12 }).notNull().default("pending"),
   inWardrobe: boolean("in_wardrobe").notNull().default(true),
@@ -76,6 +84,8 @@ export const garments = mysqlTable("garments", {
   productUrl: varchar("product_url", { length: 500 }),
   image: varchar("image", { length: 60 }).notNull(),
   status: varchar("status", { length: 8 }).notNull().default("active"), // active | hidden | deleted
+  /** While this is in the future the piece is shown first, marked Featured. */
+  featuredUntil: datetime("featured_until"),
   createdAt: created(),
 }, (t) => [uniqueIndex("garments_public").on(t.publicId), uniqueIndex("garments_sku").on(t.brandId, t.sku), index("garments_status").on(t.status, t.brandId)]);
 
@@ -93,7 +103,7 @@ export const tryons = mysqlTable("tryons", {
   publicId: publicId(),
   brandId: int("brand_id").notNull(),
   garmentId: int("garment_id").notNull(),
-  source: varchar("source", { length: 8 }).notNull(), // wardrobe | widget | api
+  source: varchar("source", { length: 8 }).notNull(), // wardrobe | widget | api | edit (an AI change to the look in baseId)
   userId: int("user_id"),
   guestId: varchar("guest_id", { length: 32 }),
   photoId: int("photo_id"),
@@ -104,16 +114,50 @@ export const tryons = mysqlTable("tryons", {
   result: varchar("result", { length: 60 }),
   error: text("error"),
   saved: boolean("saved").notNull().default(false),
+  /** A placeholder made without the AI, so it is never shown again in place of a real look. */
+  demo: boolean("demo").notNull().default(false),
+  /** Set while the shopper shares this look on a public page. */
+  shareId: varchar("share_id", { length: 20 }),
+  shareViews: int("share_views").notNull().default(0),
+  /** How the shopper has arranged this look in the editor. */
+  layers: json("layers").$type<Design>(),
   createdAt: created(),
-}, (t) => [uniqueIndex("tryons_public").on(t.publicId), index("tryons_brand").on(t.brandId, t.createdAt), index("tryons_user").on(t.userId, t.createdAt), index("tryons_guest").on(t.guestId, t.createdAt), index("tryons_created").on(t.createdAt)]);
+}, (t) => [uniqueIndex("tryons_public").on(t.publicId), index("tryons_brand").on(t.brandId, t.createdAt), index("tryons_user").on(t.userId, t.createdAt), index("tryons_guest").on(t.guestId, t.createdAt), index("tryons_created").on(t.createdAt), index("tryons_base").on(t.baseId), uniqueIndex("tryons_share").on(t.shareId)]);
 
 /** A shopper pressing "Buy": what a brand is paying for, so it is on their dashboard. */
 export const clicks = mysqlTable("clicks", {
   id: id(),
   brandId: int("brand_id").notNull(),
   garmentId: int("garment_id").notNull(),
+  /** wardrobe | share (from a look someone shared) */
+  source: varchar("source", { length: 8 }).notNull().default("wardrobe"),
+  /** What the seller was charged for this press, in paise. */
+  fee: int("fee").notNull().default(0),
+  /** Who pressed, scrambled, so the same shopper is not charged for twice in a day. */
+  visitor: varchar("visitor", { length: 16 }),
   createdAt: created(),
-}, (t) => [index("clicks_brand").on(t.brandId, t.createdAt)]);
+}, (t) => [index("clicks_brand").on(t.brandId, t.createdAt), index("clicks_seen").on(t.brandId, t.visitor, t.createdAt)]);
+
+/** Every movement of money in a seller's wallet, except single Buy-press fees, which are on the clicks. */
+export const ledger = mysqlTable("ledger", {
+  id: id(),
+  brandId: int("brand_id").notNull(),
+  kind: varchar("kind", { length: 8 }).notNull(), // money | tryons | feature
+  /** In paise. Money in is positive. */
+  amount: int("amount").notNull(),
+  note: varchar("note", { length: 200 }).notNull(),
+  /** The payment this came from, so it can never be added twice. */
+  ref: varchar("ref", { length: 60 }),
+  createdAt: created(),
+}, (t) => [index("ledger_brand").on(t.brandId, t.createdAt), uniqueIndex("ledger_ref").on(t.ref)]);
+
+/** Pieces a shopper saved for later. */
+export const likes = mysqlTable("likes", {
+  id: id(),
+  userId: int("user_id").notNull(),
+  garmentId: int("garment_id").notNull(),
+  createdAt: created(),
+}, (t) => [uniqueIndex("likes_one").on(t.userId, t.garmentId), index("likes_garment").on(t.garmentId)]);
 
 export type User = typeof users.$inferSelect;
 export type Brand = typeof brands.$inferSelect;

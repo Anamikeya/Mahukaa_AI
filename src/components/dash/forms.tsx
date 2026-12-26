@@ -9,27 +9,30 @@ import { Alert, Dialog } from "../ui";
 export function StartBrand() {
   const router = useRouter(), [error, setError] = useState(""), [busy, setBusy] = useState(false);
   return (
-    <Shell><form className="grid gap-4" onSubmit={async (e) => { e.preventDefault(); const f = new FormData(e.currentTarget); setBusy(true); setError(""); try { await api("/api/brand", { json: { name: f.get("name"), website: f.get("website") } }); router.push("/dashboard/clothes"); } catch (x) { setError(message(x)); setBusy(false); } }}>
+    <Shell><form className="grid gap-4" onSubmit={async (e) => { e.preventDefault(); const f = new FormData(e.currentTarget); setBusy(true); setError(""); try { await api("/api/brand", { json: { name: f.get("name"), website: f.get("website") || null, whatsapp: f.get("whatsapp") || null } }); router.push("/dashboard/clothes"); } catch (x) { setError(message(x)); setBusy(false); } }}>
       <h1 className="text-3xl">Set up your brand</h1><p className="text-muted">Free for 14 days, with 25 try-ons. No card needed.</p>
       <label className="field">Brand name<input name="name" className="input" required maxLength={80} /></label>
-      <label className="field">Your website<input name="website" type="url" className="input" placeholder="https://" required /></label>
+      <label className="field">Your website, if you have one<input name="website" type="url" className="input" placeholder="https://" /></label>
+      <label className="field">WhatsApp number for orders<input name="whatsapp" type="tel" inputMode="tel" className="input" placeholder="98765 43210" autoComplete="tel" /><span className="text-[.95rem] font-normal text-muted">No website? Shoppers press Buy and message you here. Give at least one of the two.</span></label>
       <Alert>{error}</Alert><button className="btn" disabled={busy}>Start free trial</button>
     </form></Shell>
   );
 }
 
-export function Settings({ brand }: { brand: { name: string; website: string; inWardrobe: boolean; sizeChart: SizeRow[] } }) {
+export function Settings({ brand }: { brand: { name: string; website: string; whatsapp: string; about: string; inWardrobe: boolean; sizeChart: SizeRow[] } }) {
   const router = useRouter(), [rows, setRows] = useState(brand.sizeChart), [note, setNote] = useState(""), [error, setError] = useState("");
   const set = (i: number, k: keyof SizeRow, v: string) => setRows(rows.map((r, n) => (n === i ? { ...r, [k]: k === "size" ? v : Number(v) } : r)));
   return (
     <form className="grid max-w-2xl gap-6" onSubmit={async (e) => {
       e.preventDefault(); const f = new FormData(e.currentTarget); setNote(""); setError("");
-      try { await api("/api/brand", { method: "PATCH", json: { name: f.get("name"), website: f.get("website"), inWardrobe: f.get("wardrobe") === "on", sizeChart: rows } }); setNote("Saved"); router.refresh(); } catch (x) { setError(message(x)); }
+      try { await api("/api/brand", { method: "PATCH", json: { name: f.get("name"), website: f.get("website") || null, whatsapp: f.get("whatsapp") || null, about: f.get("about") || null, inWardrobe: f.get("wardrobe") === "on", sizeChart: rows } }); setNote("Saved"); router.refresh(); } catch (x) { setError(message(x)); }
     }}>
       <h1 className="text-3xl">Settings</h1>
       <section className="grid gap-4 rounded-2xl bg-white p-5">
         <label className="field">Brand name<input name="name" className="input" defaultValue={brand.name} required /></label>
-        <label className="field">Website<input name="website" type="url" className="input" defaultValue={brand.website} required /></label>
+        <label className="field">About your shop<input name="about" className="input" defaultValue={brand.about} maxLength={200} placeholder="Handmade festive wear from Jaipur" /></label>
+        <label className="field">Website<input name="website" type="url" className="input" defaultValue={brand.website} placeholder="https://" /></label>
+        <label className="field">WhatsApp number for orders<input name="whatsapp" type="tel" inputMode="tel" className="input" defaultValue={brand.whatsapp && `+${brand.whatsapp}`} placeholder="98765 43210" /><span className="text-[.95rem] font-normal text-muted">Used when a piece has no link to buy: shoppers press Buy and message you with the order. They will see this number.</span></label>
         <label className="flex items-center gap-3"><input name="wardrobe" type="checkbox" defaultChecked={brand.inWardrobe} className="h-5 w-5 accent-[#660000]" />Show my clothes in the public wardrobe</label>
       </section>
       <section className="rounded-2xl bg-white p-5">

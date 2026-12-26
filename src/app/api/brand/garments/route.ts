@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 import { requireBrand } from "@/lib/auth";
 import { describeGarment } from "@/lib/ai";
 import { GarmentInput, publicGarment, upsertGarment } from "@/lib/garments";
@@ -15,7 +16,8 @@ export const POST = route(async (req: Request) => {
     return ok({ suggestion: await describeGarment(await cleanGarment(file)) });
   }
   const s = (k: string) => { const v = fd.get(k); return typeof v === "string" && v.trim() ? v.trim() : undefined; };
-  const r = GarmentInput.safeParse({ sku: s("sku"), title: s("title"), category: s("category"), price: s("price") ? Number(s("price")) : null, product_url: s("product_url"), tags: s("tags")?.split(",").map((t) => t.trim()).filter(Boolean) ?? [], image_url: s("image_url") });
+  // Small sellers rarely have product codes, so one is made for them.
+  const r = GarmentInput.safeParse({ sku: s("sku") ?? `P-${randomBytes(4).toString("hex").toUpperCase()}`, title: s("title"), category: s("category"), price: s("price") ? Number(s("price")) : null, product_url: s("product_url"), tags: s("tags")?.split(",").map((t) => t.trim()).filter(Boolean) ?? [], image_url: s("image_url") });
   if (!r.success) throw new HttpError(400, `${r.error.issues[0].path.join(".").replace("_", " ")}: ${r.error.issues[0].message}`);
   const { garment, created } = await upsertGarment(b, r.data, file);
   return ok({ garment: publicGarment(garment), created }, created ? 201 : 200);

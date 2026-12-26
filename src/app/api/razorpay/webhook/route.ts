@@ -1,10 +1,12 @@
 import { syncSubscription, validHmac } from "@/lib/billing";
 import { HttpError, ok, route } from "@/lib/http";
+import { syncOrder } from "@/lib/wallet";
 
 export const POST = route(async (req: Request) => {
   const raw = await req.text();
   if (!validHmac(raw, req.headers.get("x-razorpay-signature") ?? "", process.env.RAZORPAY_WEBHOOK_SECRET)) throw new HttpError(400, "Bad signature", "bad_signature");
-  const id = JSON.parse(raw)?.payload?.subscription?.entity?.id;
+  const payload = JSON.parse(raw)?.payload, id = payload?.subscription?.entity?.id, order = payload?.order?.entity?.id ?? payload?.payment?.entity?.order_id;
+  if (typeof order === "string" && typeof id !== "string") await syncOrder(order); // money added to a wallet
   if (typeof id === "string") await syncSubscription(id); // an error here answers 5xx, so Razorpay sends it again
   return ok({ ok: true });
 });

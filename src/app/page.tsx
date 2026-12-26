@@ -9,13 +9,13 @@ export default async function Home() {
   const rail = mixBrands(await publicClothes()).slice(0, 9);
   return (
     <>
-      <SiteHeader dark />
+      <SiteHeader />
       <main>
-        <section className="on-dark overflow-hidden bg-night pb-14 pt-12 text-white md:pt-16">
+        <section className="overflow-hidden bg-cream pb-14 pt-12 md:pt-16">
           <div className="wrap grid justify-items-center gap-5 text-center">
             <h1 className="max-w-3xl text-[clamp(2.4rem,6vw,4.5rem)]">See it on you before you buy it</h1>
-            <p className="max-w-xl text-xl text-blush">Add one photo. Open your wardrobe. Drag any outfit onto the mirror and it shows you wearing it.</p>
-            <Link href="/tryon" className="btn btn-light !min-h-14 !px-9 text-lg">Open my wardrobe</Link>
+            <p className="max-w-xl text-xl text-muted">Add one photo. Open your wardrobe. Drag any outfit onto the mirror and it shows you wearing it.</p>
+            <Link href="/tryon" className="cta cta-main !px-9 text-lg">Open my wardrobe</Link>
           </div>
           {rail.length > 0 && <div className="mt-14" aria-hidden>
             <div className="h-2 bg-gradient-to-b from-[#f0cd90] to-[#8f6428]" />
@@ -23,7 +23,7 @@ export default async function Home() {
               <li key={r.g.id} className="sway w-36 shrink-0 md:w-48" style={{ animationDelay: `${-i * 0.7}s` }}>
                 <svg viewBox="0 0 100 34" className="-mb-px block w-full" fill="none" stroke="#d3a45c" strokeWidth="1.8"><path d="M50 0v7c5 0 5 7 0 8L4 33h92L50 15" /></svg>
                 {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img src={garmentUrl(r.g.image)} alt="" className="aspect-[3/4] w-full rounded-b-lg object-cover object-top" />
+                <img src={garmentUrl(r.g.image)} alt="" className="aspect-[3/4] w-full rounded-b-3xl object-cover shadow-lift object-top" />
               </li>))}</ul>
           </div>}
         </section>

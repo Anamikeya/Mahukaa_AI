@@ -5,7 +5,8 @@ import { mixBrands, searchClothes } from "@/lib/closet";
 import { parseCsv } from "@/lib/csv";
 import { cleanPerson, fetchImage, isPublicIp } from "@/lib/images";
 import { safeNext } from "@/lib/next";
-import { isLive, quotaStart } from "@/lib/plans";
+import { canSell, FEES, isLive, PAID, PLANS, profit, quotaStart } from "@/lib/plans";
+import { poseHint, type Point } from "@/lib/pose";
 import { DEFAULT_CHART, suggestSize } from "@/lib/size";
 import { checkSigned, isFileName, signedUrl } from "@/lib/storage";
 import sharp from "sharp";
@@ -30,7 +31,25 @@ describe("plans", () => {
     expect(isLive(b({ billing: "house", periodEnd: at(-900) }), now)).toBe(true);
     expect(isLive(b({ status: "suspended", billing: "house" }), now)).toBe(false);
   });
+  it("leaves at least 50% profit when every try-on is used", () => { for (const id of PAID) expect(profit(PLANS[id])).toBeGreaterThanOrEqual(0.5); });
+  it("leaves at least 50% profit on extra try-ons", () => expect(profit({ price: FEES.pack.price, tryons: FEES.pack.tryons })).toBeGreaterThanOrEqual(0.5));
+  it("switches Buy off only when a paying seller's wallet is too far below zero", () => {
+    expect(canSell({ billing: "active", wallet: 0 })).toBe(true); expect(canSell({ billing: "active", wallet: -19999 })).toBe(true);
+    expect(canSell({ billing: "active", wallet: -20000 })).toBe(false); expect(canSell({ billing: "trial", wallet: -20000 })).toBe(true);
+  });
   it("resets house quotas each month", () => expect(quotaStart(b({ billing: "house" }), now).toISOString()).toBe("2026-12-01T00:00:00.000Z"));
+});
+
+describe("camera coach", () => {
+  const body = (o: Record<number, Point> = {}, dx = 0) => { const p: Point[] = Array.from({ length: 33 }, () => ({ x: 0.5, y: 0.5 })); const set = { 0: { x: 0.5, y: 0.12 }, 11: { x: 0.62, y: 0.25 }, 12: { x: 0.38, y: 0.25 }, 15: { x: 0.68, y: 0.55 }, 16: { x: 0.32, y: 0.55 }, 23: { x: 0.56, y: 0.52 }, 24: { x: 0.44, y: 0.52 }, 27: { x: 0.55, y: 0.92 }, 28: { x: 0.45, y: 0.92 }, ...o }; for (const [i, v] of Object.entries(set)) p[Number(i)] = { ...v, x: v.x + dx }; return p; };
+  const says = (p?: Point[], light?: number) => poseHint(p, 0.75, light).text;
+  it("accepts a clear standing pose", () => expect(poseHint(body(), 0.75).ready).toBe(true));
+  it("says one thing to change", () => {
+    expect(says()).toMatch(/Step into/); expect(says(body(), 20)).toMatch(/light/);
+    expect(says(body({ 27: { x: 0.55, y: 1.1 } }))).toMatch(/Step back/); expect(says(body({ 27: { x: 0.55, y: 0.6 }, 28: { x: 0.45, y: 0.6 } }))).toMatch(/closer/);
+    expect(says(body({}, 0.2))).toMatch(/your right/); expect(says(body({}, -0.2))).toMatch(/your left/);
+    expect(says(body({ 11: { x: 0.52, y: 0.25 }, 12: { x: 0.48, y: 0.25 } }))).toMatch(/face the camera/); expect(says(body({ 15: { x: 0.5, y: 0.33 } }))).toMatch(/arms/);
+  });
 });
 
 describe("razorpay", () => {

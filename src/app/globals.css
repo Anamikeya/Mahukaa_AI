@@ -9,15 +9,18 @@
   --color-ink: #1b1213;
   --color-muted: #6d5f60;
   --color-line: #e6dedd;
-  --color-wash: #f8f5f5;
-  --font-display: var(--font-marcellus), Georgia, serif;
-  --font-sans: var(--font-jost), "Century Gothic", Arial, sans-serif;
+  --color-wash: #fbf3ee;
+  --color-cream: #fbf3ee;
+  --shadow-soft: 0 1px 2px rgb(60 10 10 / .06);
+  --shadow-lift: 0 10px 40px -10px rgb(102 0 0 / .18);
+  --font-display: var(--font-playfair), Georgia, serif;
+  --font-sans: var(--font-inter), system-ui, Arial, sans-serif;
 }
-body { background: #fff; color: var(--color-ink); font-family: var(--font-sans); font-size: 1.0625rem; line-height: 1.5; }
+body { background: #fff; color: var(--color-ink); font-family: var(--font-sans); font-size: 1rem; line-height: 1.5; }
 button, summary, select, label:has(input) { cursor: pointer; }
 :focus-visible { outline: 2px solid var(--color-brand); outline-offset: 3px; }
 .on-dark :focus-visible { outline-color: var(--color-blush); }
-@layer base { h1, h2, .display { font-family: var(--font-display); font-weight: 400; line-height: 1.12; text-wrap: balance; } }
+@layer base { h1, h2, .display { font-family: var(--font-display); font-weight: 600; line-height: 1.2; text-wrap: balance; } }
 
 @layer components {
   .btn { display: inline-flex; align-items: center; justify-content: center; gap: .5rem; min-height: 2.75rem; padding: .5rem 1.35rem; border-radius: 999px; background: var(--color-brand); color: #fff; font-weight: 500; line-height: 1.2; text-align: center; white-space: nowrap; transition: background .15s, transform .1s; }
@@ -33,7 +36,22 @@ button, summary, select, label:has(input) { cursor: pointer; }
   .input { width: 100%; min-height: 2.75rem; padding: .5rem .85rem; border: 1px solid #cfc3c2; border-radius: .6rem; background: #fff; color: var(--color-ink); }
   .input:focus { outline: none; border-color: var(--color-brand); box-shadow: 0 0 0 3px rgb(102 0 0 / .13); }
   .field { display: grid; gap: .3rem; font-size: .95rem; font-weight: 500; }
-  .field .input { font-weight: 400; font-size: 1.0625rem; }
+  .field .input { font-weight: 400; font-size: 1rem; }
+  /* The shopper's app: white, softly rounded cards on cream. */
+  .card { background: #fff; border-radius: 1.5rem; box-shadow: var(--shadow-soft); }
+  .round { display: grid; place-items: center; flex-shrink: 0; width: 2.75rem; height: 2.75rem; border-radius: 999px; background: #fff; color: var(--color-ink); box-shadow: var(--shadow-soft); transition: color .15s, transform .1s; }
+  .round:hover { color: var(--color-brand); }
+  .round:active { transform: scale(.95); }
+  .glass { border: 1px solid rgb(255 255 255 / .35); border-radius: 999px; background: rgb(30 8 8 / .38); color: #fff; backdrop-filter: blur(6px); }
+  .cta { display: flex; align-items: center; justify-content: center; gap: .6rem; min-height: 3.5rem; padding: .5rem 1.25rem; border-radius: 1.5rem; background: #fff; color: var(--color-ink); font-weight: 500; line-height: 1.2; text-align: center; box-shadow: var(--shadow-soft); transition: background .15s, transform .1s; }
+  .cta:hover { background: var(--color-blush); }
+  .cta:active:not(:disabled) { transform: scale(.98); }
+  .cta:disabled { opacity: .55; cursor: not-allowed; }
+  .cta-main { background: var(--color-brand); color: #fff; box-shadow: 0 10px 15px -3px rgb(102 0 0 / .25), 0 4px 6px -4px rgb(102 0 0 / .25); }
+  .cta-main:hover { background: var(--color-brand-dark); }
+  .chip { flex-shrink: 0; min-height: 2.75rem; padding: 0 1.35rem; border-radius: 999px; background: #fff; color: var(--color-muted); font-size: .9rem; font-weight: 500; white-space: nowrap; box-shadow: var(--shadow-soft); }
+  .chip:hover { color: var(--color-brand); }
+  .chip[aria-pressed="true"] { background: var(--color-brand); color: #fff; box-shadow: 0 8px 14px -4px rgb(102 0 0 / .35); }
   .link { color: var(--color-brand); text-decoration: underline; text-underline-offset: 3px; }
   .wrap { width: 100%; max-width: 72rem; margin-inline: auto; padding-inline: 1.25rem; }
   .prose-page h2 { font-size: 1.5rem; margin: 2.2rem 0 .6rem; }
@@ -47,4 +65,8 @@ dialog::backdrop { background: rgb(20 4 6 / .6); }
 .rise { animation: rise .45s cubic-bezier(.2, .8, .2, 1) backwards; }
 @keyframes sway { 0%, 100% { transform: rotate(-1.6deg); } 50% { transform: rotate(1.6deg); } }
 .sway { transform-origin: 50% 0; animation: sway 5s ease-in-out infinite; }
+@keyframes pop { from { opacity: 0; transform: scale(1.6); } }
+.pop { animation: pop .3s ease-out; }
+@keyframes sheen { to { transform: translateX(100%); } }
+.sheen::after { content: ""; position: absolute; inset: 0; transform: translateX(-100%); background: linear-gradient(100deg, transparent 30%, rgb(255 255 255 / .45) 50%, transparent 70%); animation: sheen 1.8s ease-in-out infinite; }
 @media (prefers-reduced-motion: reduce) { *, ::before, ::after { animation: none !important; transition: none !important; } }

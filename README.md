@@ -2,7 +2,7 @@
 
 Virtual try-on for shoppers and brands.
 
-- **Shoppers** (`/tryon`): save photos once, open a 3D wardrobe, drag clothes onto the mirror and see them on. Looks can be saved, compared, shared and built up piece by piece. A stylist answers requests such as "a winter wedding, under ₹3,000", and sizes are suggested from the shopper's measurements and each brand's chart.
+- **Shoppers** (`/tryon`): save photos once, browse the wardrobe or open the 3D mirror, and see any outfit on themselves. A camera coach (MediaPipe pose detection, on the device) helps them take a good photo, and a layer editor lets them change the background, pose, hair or details of a look with AI. Looks can be saved, compared, shared and built up piece by piece. A stylist answers requests such as "a winter wedding, under ₹3,000", and sizes are suggested from the shopper's measurements and each brand's chart.
 - **Brands** (`/dashboard`): one monthly plan covers both a place in the public wardrobe and Try on on their own site. They add clothes by form, CSV or API.
 - **Developers** (`/docs`, [`sdk/`](sdk/README.md)): a REST API, a server SDK and a paste-in button. The Mahukaa store is loaded through the same SDK (`scripts/seed.ts`).
 
@@ -16,7 +16,7 @@ Needs Node 22+ and Docker.
 npm install
 cp .env.example .env      # then fill in AUTH_SECRET
 npm run db:up             # its own database on port 3308
-npm run db:push           # create tables
+npm run db:migrate        # create or update tables
 npm run build:sdk         # SDK and public/widget.js
 npm run dev               # http://localhost:3200
 npm run seed -- ../Mahukaa          # with the app running: loads Mahukaa's clothes
@@ -27,8 +27,9 @@ Out of the box, try-ons are labelled placeholders and plans turn on without paym
 
 | Command | |
 | --- | --- |
-| `npm test` | Unit tests, and end-to-end tests against the running app in mock mode |
+| `npm test` | Unit tests, and end-to-end tests. Start `npm run test:server` first: it runs on port 3201 with placeholder images, so tests never use the paid AI |
 | `npm run typecheck`, `npm run lint` | Checks |
+| `npm run db:generate` | After changing `src/db/schema.ts`: writes the next migration in `drizzle/` |
 | `npm run build` | SDK, widget and production build |
 
 ## Design decisions
@@ -40,9 +41,17 @@ Out of the box, try-ons are labelled placeholders and plans turn on without paym
 
 ## Going live
 
-1. Set every value in `.env.example` on the host. `NODE_ENV=production` refuses the mock AI and mock payments. `SITE_URL` must also be set while building.
+1. Set every value in `.env.example` on the host. `NODE_ENV=production` refuses the mock AI and mock payments. `SITE_URL` must also be set while building. Run `npm run db:migrate` on every release.
 2. Point `STORAGE_DIR` at a folder that deploys do not overwrite, and back it up with the database.
 3. In Razorpay, create three monthly plans at the prices in `src/lib/plans.ts` and set their ids. Add a webhook to `/api/razorpay/webhook` for the `subscription.*` events.
 4. The proxy in front must set `X-Forwarded-For` itself; rate limits rely on it.
 5. Have the privacy and terms pages reviewed. They describe how the code behaves, not legal advice.
 6. The SDK's default address is `https://ai.mahukaa.com`. Change it in `sdk/src` if you use another, then run `npm publish -w @mahukaa/tryon`.
+
+## Stylist, posts and share links
+
+- **Stylist chat** (`/tryon?view=stylist`) and the **post writer** use Claude through `@anthropic-ai/sdk` (`src/lib/claude.ts`). Set `ANTHROPIC_API_KEY` in `.env`; `ANTHROPIC_MODEL` defaults to `claude-haiku-5-5` (a few paise a message; set `claude-opus-5-6` for the strongest replies). Without a key the stylist falls back to Gemini, then to plain word search, and posts use a simple template.
+- **Share links**: a look is private until its owner chooses "Make a link". `/s/<id>` then shows the picture and a Buy button for each piece, and stops working when they choose "Stop sharing". Buy presses from shared looks are counted separately on the brand dashboard.
+- **Seller shops**: every approved brand gets `/shop/<slug>`. Sellers without a website give a WhatsApp number instead; Buy then opens a WhatsApp chat with the order written out (`/go/<id>`), and is counted like any other Buy press.
+- **Seller fees** (`FEES` in `src/lib/plans.ts`, `src/lib/wallet.ts`): shoppers never pay. Sellers keep a prepaid wallet (`/dashboard/wallet`, Razorpay orders, GST added at payment). Each Buy press costs ₹5 after the trial (`/go/<id>`; repeat presses and anything past ten pieces a day per shopper are free), extra try-ons are ₹499 for 50, and featuring a piece for 7 days is ₹199. Buy switches off for a seller whose wallet is more than ₹200 below zero. The Razorpay webhook must also send `order.paid`.
+- **Favourites, price filter and sorting** in the wardrobe; **Promote** on the brand's Clothes page gives a try-on link and an AI-written post.

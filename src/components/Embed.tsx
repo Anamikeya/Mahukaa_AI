@@ -1,7 +1,7 @@
 "use client";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, ApiError, follow, message, PHOTO_TYPES, shrink, type Look } from "./client";
-import { BeforeAfter, shareLook } from "./LookViewer";
+import { BeforeAfter, shareLook } from "./look";
 import { Alert } from "./ui";
 
 type Session = { token: string; brand: string; garment: { id: string; title: string; image: string } };

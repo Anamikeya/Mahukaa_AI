@@ -3,7 +3,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { api } from "../client";
 
-const TABS = [["/dashboard", "Overview"], ["/dashboard/clothes", "Clothes"], ["/dashboard/install", "Install"], ["/dashboard/plan", "Plan"], ["/dashboard/settings", "Settings"]];
+const TABS = [["/dashboard", "Overview"], ["/dashboard/clothes", "Clothes"], ["/dashboard/install", "Install"], ["/dashboard/plan", "Plan"], ["/dashboard/wallet", "Wallet"], ["/dashboard/settings", "Settings"]];
 export function DashNav({ admin }: { admin: boolean }) {
   const at = usePathname();
   return (

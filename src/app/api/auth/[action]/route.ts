@@ -3,7 +3,7 @@ import bcrypt from "bcryptjs";
 import { and, eq, gt, sql } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "@/db";
-import { brands, resets, tryons, users } from "@/db/schema";
+import { brands, likes, resets, tryons, users } from "@/db/schema";
 import { requireUser, sha, signIn, signOut } from "@/lib/auth";
 import { assertSameOrigin, body, clientIp, HttpError, ok, route, throttle } from "@/lib/http";
 import { sendMail } from "@/lib/mail";
@@ -65,6 +65,7 @@ export const POST = route(async (req: Request, ctx: { params: Promise<{ action: 
     await eraseTryons(await db.select().from(tryons).where(eq(tryons.userId, u.id)));
     await db.update(tryons).set({ userId: null }).where(eq(tryons.userId, u.id));
     await db.delete(resets).where(eq(resets.userId, u.id));
+    await db.delete(likes).where(eq(likes.userId, u.id));
     await db.delete(users).where(eq(users.id, u.id));
     await signOut();
     return ok({ ok: true });

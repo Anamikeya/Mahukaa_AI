@@ -1,6 +1,7 @@
+import Link from "next/link";
 import { PlanPicker } from "@/components/dash/Plan";
 import { pageBrand } from "@/lib/auth";
-import { PAID, planOf, PLANS } from "@/lib/plans";
+import { FEES, PAID, planOf, PLANS } from "@/lib/plans";
 import { usedBy } from "@/lib/tryon";
 
 export default async function Page() {
@@ -11,7 +12,7 @@ export default async function Page() {
     <div className="grid gap-5">
       <div><h1 className="text-3xl">Plan</h1><p className="text-muted">{p.name}. {line} {used.toLocaleString("en-IN")} of {p.tryons.toLocaleString("en-IN")} try-ons used.</p></div>
       {brand.billing !== "house" && <PlanPicker plans={PAID.map((id) => ({ id, ...PLANS[id] }))} current={paying ? brand.plan : null} canCancel={paying} mock={process.env.PAYMENT_MODE !== "razorpay"} email={user.email} />}
-      <p className="text-muted">When a month’s try-ons run out, try-on pauses until the plan renews or you move up. You are never charged extra. Try-ons that fail are not counted.</p>
+      <p className="text-muted">When a month’s try-ons run out, try-on uses any extra try-ons you bought in your <Link href="/dashboard/wallet" className="link">wallet</Link>, then pauses until the plan renews or you move up. Each Buy press costs ₹{FEES.press} from the wallet once your trial ends. Try-ons that fail are not counted.</p>
     </div>
   );
 }

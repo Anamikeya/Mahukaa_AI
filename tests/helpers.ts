@@ -1,4 +1,4 @@
-/** Shared by the end-to-end tests, which run against the app in mock mode (npm run dev). Each file makes its own accounts and removes them. */
+/** Shared by the end-to-end tests, which run against "npm run test:server", which never calls the paid AI. Each file makes its own accounts and removes them. */
 import "dotenv/config";
 import fs from "node:fs/promises";
 import path from "node:path";
@@ -8,7 +8,7 @@ import sharp from "sharp";
 import { expect } from "vitest";
 import { Mahukaa } from "../sdk/src/index";
 import { closeDb, db } from "../src/db";
-import { apiKeys, brands, clicks, garments, photos, tryons, users } from "../src/db/schema";
+import { apiKeys, brands, clicks, garments, ledger, likes, photos, tryons, users } from "../src/db/schema";
 
 export const BASE = process.env.SITE_URL ?? "http://localhost:3200", run = randomBytes(5).toString("hex"), mail = (n: string) => `e2e-${run}-${n}@example.test`;
 export const pic = (color: string, w = 600, h = 800) => sharp({ create: { width: w, height: h, channels: 3, background: color } }).jpeg().toBuffer();
@@ -46,10 +46,11 @@ export async function cleanUp() {
   if (bs.length) {
     for (const g of await db.select().from(garments).where(inArray(garments.brandId, bs))) await rm("garments", g.image);
     for (const t of await db.select().from(tryons).where(inArray(tryons.brandId, bs))) await rm("private", t.result);
-    for (const t of [garments, tryons, clicks, apiKeys]) await db.delete(t).where(inArray(t.brandId, bs));
+    for (const t of [garments, tryons, clicks, apiKeys, ledger]) await db.delete(t).where(inArray(t.brandId, bs));
   }
   if (mine.length) {
     for (const p of await db.select().from(photos).where(inArray(photos.userId, mine))) await rm("private", p.file);
+    await db.delete(likes).where(inArray(likes.userId, mine));
     await db.delete(photos).where(inArray(photos.userId, mine)); await db.delete(brands).where(inArray(brands.ownerId, mine)); await db.delete(users).where(inArray(users.id, mine));
   }
   await closeDb();

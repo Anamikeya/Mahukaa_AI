@@ -3,21 +3,28 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "workspaces": ["sdk"],
+  "workspaces": [
+    "sdk"
+  ],
   "scripts": {
+    "predev": "node scripts/vision.mjs",
     "dev": "next dev -p 3200",
-    "build": "npm run build:sdk && next build",
+    "build": "node scripts/vision.mjs && npm run build:sdk && next build",
     "build:sdk": "npm run build -w @mahukaa/tryon",
     "start": "next start",
     "typecheck": "tsc --noEmit",
     "lint": "eslint --cache --cache-location node_modules/.cache/eslint src sdk/src scripts tests",
+    "test:server": "node scripts/test-server.mjs",
     "test": "vitest run",
     "db:up": "docker compose up -d --wait",
-    "db:push": "drizzle-kit push --force",
+    "db:generate": "drizzle-kit generate",
+    "db:migrate": "tsx scripts/migrate.ts",
     "seed": "tsx scripts/seed.ts",
     "admin": "tsx scripts/make-admin.ts"
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "^1.25.0",
+    "@mediapipe/tasks-vision": "^1.5.0",
     "@react-three/fiber": "^9.8.2",
     "bcryptjs": "^3.0.3",
     "drizzle-orm": "^0.45.4",

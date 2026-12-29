@@ -6,7 +6,7 @@ import type { publicClothes } from "./tryon";
 
 type Row = Awaited<ReturnType<typeof publicClothes>>[number];
 export type Turn = { role: "user" | "assistant"; text: string };
-const KIND: Record<string, string> = { full: "full outfit", top: "top", bottom: "bottom" };
+const KIND: Record<string, string> = { full: "full outfit", top: "top", bottom: "bottom", shoes: "shoes", jewel: "jewellery", extra: "accessory" };
 
 /** The stylist's answer to a chat: Claude when it is set up, then Gemini, then plain word search. */
 export async function style(turns: Turn[], rows: Row[]): Promise<{ reply: string; rows: Row[]; ideas: string[] }> {

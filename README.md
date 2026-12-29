@@ -39,6 +39,17 @@ Out of the box, try-ons are labelled placeholders and plans turn on without paym
 - **Privacy.** Shopper photos and looks are private files behind links that expire, and brands never see them. Pop-up and API photos are never written to disk, and those looks are deleted after 7 days. Gemini is called with `store: false`.
 - **Rate limits are in memory**, so run one process. Running several needs a shared store.
 
+## One-server hosting
+
+`Dockerfile` and `deploy/` run the app, MariaDB and Caddy (automatic HTTPS) on one Linux server with Docker, 2 GB of memory plus swap, and ports 80 and 443 open.
+
+1. On the server, create `~/mahukaa/deploy/live.env` with the values from `.env.example` (without `DATABASE_URL` and `STORAGE_DIR`), plus `DB_PASSWORD`. `SITE_URL` is the public `https://` address. Set `PAYMENT_MODE=off` until Razorpay is ready.
+2. Run `deploy/deploy.sh user@server key.pem`. Run it again for every release; migrations run by themselves.
+
+## Hostinger web app hosting
+
+`bash deploy/hostinger.sh https://your-address out.zip` builds the site in Docker and makes a package to upload under Deployments (Next.js, Node 24, `npm run build`, output `.next`). Set the values from `.env.example` on its Environment variables page, with `STORAGE_DIR` outside the website folder. Hostinger drops everything after `?` on addresses that end in `.jpg`, so private photo links keep their key in the path.
+
 ## Going live
 
 1. Set every value in `.env.example` on the host. `NODE_ENV=production` refuses the mock AI and mock payments. `SITE_URL` must also be set while building. Run `npm run db:migrate` on every release.
@@ -53,5 +64,6 @@ Out of the box, try-ons are labelled placeholders and plans turn on without paym
 - **Stylist chat** (`/tryon?view=stylist`) and the **post writer** use Claude through `@anthropic-ai/sdk` (`src/lib/claude.ts`). Set `ANTHROPIC_API_KEY` in `.env`; `ANTHROPIC_MODEL` defaults to `claude-haiku-5-5` (a few paise a message; set `claude-opus-5-6` for the strongest replies). Without a key the stylist falls back to Gemini, then to plain word search, and posts use a simple template.
 - **Share links**: a look is private until its owner chooses "Make a link". `/s/<id>` then shows the picture and a Buy button for each piece, and stops working when they choose "Stop sharing". Buy presses from shared looks are counted separately on the brand dashboard.
 - **Seller shops**: every approved brand gets `/shop/<slug>`. Sellers without a website give a WhatsApp number instead; Buy then opens a WhatsApp chat with the order written out (`/go/<id>`), and is counted like any other Buy press.
+- **Try-on pipeline** (`src/lib/ai.ts`, `dress`): the product is described once from its photo and the description is kept with it (`garments.brief`); the image model gets labelled photos and one structured prompt (`tryonPrompt`); a cheaper model then checks the result against the photo and the product (`inspect`, `judge`) and, when it finds a serious fault, the picture is drawn once more with the checker's notes. Busy or empty answers are retried once. `TRYON_RETRIES=0` turns the paid second drawing off. Each run logs one `tryon {ms, tries, first, second}` line.
 - **Seller fees** (`FEES` in `src/lib/plans.ts`, `src/lib/wallet.ts`): shoppers never pay. Sellers keep a prepaid wallet (`/dashboard/wallet`, Razorpay orders, GST added at payment). Each Buy press costs ₹5 after the trial (`/go/<id>`; repeat presses and anything past ten pieces a day per shopper are free), extra try-ons are ₹499 for 50, and featuring a piece for 7 days is ₹199. Buy switches off for a seller whose wallet is more than ₹200 below zero. The Razorpay webhook must also send `order.paid`.
 - **Favourites, price filter and sorting** in the wardrobe; **Promote** on the brand's Clothes page gives a try-on link and an AI-written post.

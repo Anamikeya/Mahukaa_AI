@@ -1,0 +1,42 @@
+# The live site on one server: Caddy (HTTPS) -> the app -> MariaDB. Only Caddy is reachable from outside.
+# Settings come from deploy/live.env on the server, which is never committed.
+name: mahukaa
+services:
+  db:
+    image: mariadb:11.4
+    restart: unless-stopped
+    environment:
+      MARIADB_DATABASE: mahukaa_ai
+      MARIADB_USER: mahukaa
+      MARIADB_PASSWORD: ${DB_PASSWORD:?}
+      MARIADB_RANDOM_ROOT_PASSWORD: "1"
+    volumes: ["db:/var/lib/mysql"]
+    healthcheck:
+      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+      interval: 3s
+      retries: 40
+  migrate:
+    image: mahukaa-app
+    command: ["npm", "run", "db:migrate"]
+    environment: &db
+      DATABASE_URL: mysql://mahukaa:${DB_PASSWORD}@db:3306/mahukaa_ai
+    depends_on: { db: { condition: service_healthy } }
+  app:
+    image: mahukaa-app
+    build: { context: .., args: { SITE_URL: "${SITE_URL:?}" } }
+    restart: unless-stopped
+    env_file: live.env
+    environment: *db
+    volumes: ["files:/data"]
+    depends_on: { migrate: { condition: service_completed_successfully } }
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    ports: ["${HTTP_PORT:-80}:80", "${HTTPS_PORT:-443}:443"]
+    environment: { SITE: "${CADDY_SITE:-$SITE_URL}" }
+    volumes: ["./Caddyfile:/etc/caddy/Caddyfile:ro", "caddy:/data"]
+    depends_on: [app]
+volumes:
+  db:
+  files:
+  caddy:

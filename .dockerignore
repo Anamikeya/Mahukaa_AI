@@ -1,0 +1,16 @@
+.git
+.env*
+!.env.example
+node_modules
+**/node_modules
+.next
+.next-test
+storage
+sdk/dist
+public/vision
+public/widget.js
+*.tsbuildinfo
+.claude
+deploy/*.env
+
+Hostinger

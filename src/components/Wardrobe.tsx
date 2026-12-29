@@ -1,4 +1,5 @@
 "use client";
+import { Board } from "./Board";
 import dynamic from "next/dynamic";
 import { useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
@@ -22,7 +23,7 @@ const media = (q: string) => (cb: () => void) => { const m = matchMedia(q); m.ad
 const CALM = "(prefers-reduced-motion: reduce)";
 let gl: boolean | undefined;
 const hasGl = () => (gl ??= (() => { try { const c = document.createElement("canvas").getContext("webgl2"); c?.getExtension("WEBGL_lose_context")?.loseContext(); return !!c; } catch { return false; } })());
-const VIEWS: View[] = ["home", "closet", "mirror", "looks", "profile", "piece", "look", "studio", "stylist"];
+const VIEWS: View[] = ["home", "closet", "mirror", "looks", "profile", "piece", "look", "studio", "stylist", "style"];
 const TABS = [["home", "home", "Home"], ["closet", "hanger", "Wardrobe"], ["mirror", "style", "Mirror"], ["looks", "heart", "Looks"], ["profile", "person", "Profile"]] as const;
 /** Screens live in the address bar, so the phone's back button works between them. */
 const go = (view: View, id?: string) => { window.history.pushState(null, "", `/tryon?${new URLSearchParams({ view, ...(id && { [view === "look" || view === "studio" ? "look" : "piece"]: id }) })}`); window.scrollTo(0, 0); };
@@ -35,9 +36,9 @@ export function Wardrobe({ user, pieces: first, brands, brand: firstBrand, total
   const [base, setBase] = useState<SavedLook | null>(null), [done, setDone] = useState<SavedLook | null>(null), [busy, setBusy] = useState<Piece | null>(null);
   const [panel, setPanel] = useState<Panel>(add && user ? "photos" : ""), [error, setError] = useState(""), [uploading, setUploading] = useState(false), [filming, setFilming] = useState(false);
   const [brand, setBrand] = useState(firstBrand), [kind, setKind] = useState(""), [ask, setAsk] = useState(""), [reply, setReply] = useState(""), [searching, setSearching] = useState(false);
-  const [likes, setLikes] = useState<Set<string>>(() => new Set()), [chat, setChat] = useState<Msg[]>([]), [thinking, setThinking] = useState(false), [chatError, setChatError] = useState("");
+  const [likes, setLikes] = useState<Set<string>>(() => new Set()), [mine, setMine] = useState<Piece[]>([]), [chat, setChat] = useState<Msg[]>([]), [thinking, setThinking] = useState(false), [chatError, setChatError] = useState("");
   const [open, setOpen] = useState(false), [mirror, setMirror] = useState<Rect | null>(null);
-  const waiting = useRef<Piece | null>(add && user ? first.find((p) => p.id === piece) ?? null : null), alive = useRef(true), search = useRef(0);
+  const waiting = useRef<Piece | Piece[] | null>(add && user ? first.find((p) => p.id === piece) ?? null : null), alive = useRef(true), search = useRef(0);
   const calm = useSyncExternalStore(media(CALM), () => matchMedia(CALM).matches, () => false);
   const three = useSyncExternalStore(() => () => {}, hasGl, () => true);
   const film = useSyncExternalStore(() => () => {}, canFilm, () => false);
@@ -45,8 +46,8 @@ export function Wardrobe({ user, pieces: first, brands, brand: firstBrand, total
 
   useEffect(() => { alive.current = true; const t = setTimeout(() => setOpen(true), 700); return () => { alive.current = false; clearTimeout(t); }; }, []);
   const load = useCallback(async () => {
-    const [p, l, k] = await Promise.all([api<{ photos: Photo[] }>("/api/photos"), api<{ looks: SavedLook[]; left: number }>("/api/looks"), api<{ ids: string[] }>("/api/likes")]);
-    setLikes(new Set(k.ids)); setPhotos(p.photos); setPhoto((c) => p.photos.find((x) => x.id === c?.id) ?? p.photos[0] ?? null); setLooks(l.looks); setLeft(l.left);
+    const [p, l, k] = await Promise.all([api<{ photos: Photo[] }>("/api/photos"), api<{ looks: SavedLook[]; left: number }>("/api/looks"), api<{ ids: string[]; pieces: Piece[] }>("/api/likes")]);
+    setLikes(new Set(k.ids)); setMine(k.pieces); setPhotos(p.photos); setPhoto((c) => p.photos.find((x) => x.id === c?.id) ?? p.photos[0] ?? null); setLooks(l.looks); setLeft(l.left);
     return l.looks;
   }, []);
   // eslint-disable-next-line react-hooks/set-state-in-effect -- loads the signed-in person's photos once
@@ -63,13 +64,14 @@ export function Wardrobe({ user, pieces: first, brands, brand: firstBrand, total
   }
   const clear = () => { setAsk(""); void find("", brand, kind); };
 
-  const start = useCallback(async (p: Piece, on: Photo | null, over: SavedLook | null) => {
+  const start = useCallback(async (what: Piece | Piece[], on: Photo | null, over: SavedLook | null) => {
+    const all = [what].flat(), p = all[0];
     setBusy(p); setDone(null); setError("");
     // At the mirror the look appears in the mirror. Everywhere else it gets its own screen.
     const here = new URLSearchParams(window.location.search).get("view"), fresh = here !== "mirror";
     if (fresh) go("look", "new");
     try {
-      const r = await api<{ look: Look; left?: number }>("/api/looks", { json: { garment: p.id, ...(over ? { look: over.id } : { photo: on!.id }) } });
+      const r = await api<{ look: Look; left?: number }>("/api/looks", { json: { ...(all.length > 1 ? { garments: all.map((x) => x.id) } : { garment: p.id }), ...(over ? { look: over.id } : { photo: on!.id }) } });
       if (r.left !== undefined) setLeft(r.left);
       const l = r.look.status === "processing" ? await follow(async () => (await api<{ look: Look }>(`/api/looks/${r.look.id}`)).look, () => alive.current) : r.look;
       if (!l) return;
@@ -80,10 +82,12 @@ export function Wardrobe({ user, pieces: first, brands, brand: firstBrand, total
     } catch (e) { setError((e as { shown?: string }).shown ?? message(e)); load().catch(() => {}); if (fresh && new URLSearchParams(window.location.search).get("look") === "new") window.history.back(); }
     setBusy(null);
   }, [load]);
-  const tryOn = useCallback((p: Piece) => {
+  const tryOn = useCallback((p: Piece | Piece[]) => {
+    // A whole styled look always starts from the shopper's photo, never on top of an earlier look.
+    const over = Array.isArray(p) ? null : base;
     if (busy) { go("look", "new"); return; }
-    if (!me || (!photo && !base)) { waiting.current = p; setPanel(me ? "photos" : "auth"); return; }
-    void start(p, photo, base);
+    if (!me || (!photo && !over)) { waiting.current = p; setPanel(me ? "photos" : "auth"); return; }
+    void start(p, photo, over);
   }, [busy, me, photo, base, start]);
 
   async function upload(file?: File) {
@@ -110,9 +114,14 @@ export function Wardrobe({ user, pieces: first, brands, brand: firstBrand, total
   };
   const like = async (p: Piece) => {
     if (!me) { setPanel("auth"); return; }
-    const on = !likes.has(p.id), put = (v: boolean) => setLikes((c) => { const n = new Set(c); if (v) n.add(p.id); else n.delete(p.id); return n; });
+    const on = !likes.has(p.id), put = (v: boolean) => { setLikes((c) => { const n = new Set(c); if (v) n.add(p.id); else n.delete(p.id); return n; }); setMine((c) => (v ? [p, ...c.filter((x) => x.id !== p.id)] : c.filter((x) => x.id !== p.id))); };
     put(on); setError("");
     try { await api("/api/likes", { json: { garment: p.id, on } }); } catch (e) { put(!on); setError(message(e)); }
+  };
+  const emptyWardrobe = async () => {
+    if (!confirm(`Remove all ${mine.length} pieces from your wardrobe? Looks you have made stay in Looks.`)) return;
+    const was = { likes, mine }; setLikes(new Set()); setMine([]); setError("");
+    try { await api("/api/likes", { method: "DELETE" }); } catch (e) { setLikes(was.likes); setMine(was.mine); setError(message(e)); }
   };
   const say = async (q: string) => {
     if (thinking) return;
@@ -133,7 +142,7 @@ export function Wardrobe({ user, pieces: first, brands, brand: firstBrand, total
   const before = base?.image_url ?? photo?.url ?? null, sized = !!me?.measurements && Object.keys(me.measurements).length > 0;
   const openPhotos = () => setPanel(me ? "photos" : "auth"), openSize = () => setPanel(me ? "size" : "auth");
   const onMirror = useCallback((r: Rect) => setMirror(r), []);
-  const known = useMemo(() => new Map([...first, ...pieces, ...chat.flatMap((m) => m.pieces ?? [])].map((p) => [p.id, p])), [first, pieces, chat]);
+  const known = useMemo(() => new Map([...mine, ...first, ...pieces, ...chat.flatMap((m) => m.pieces ?? [])].map((p) => [p.id, p])), [mine, first, pieces, chat]);
   const lookId = params.get("look"), look = lookId === "new" ? done : looks.find((l) => l.id === lookId) ?? null, shown = known.get(piece);
   // A screen whose piece or look is no longer there falls back to the list it came from.
   const at: View = view === "piece" && !shown ? "closet" : (view === "look" && !look && !(lookId === "new" && busy)) || (view === "studio" && (!look || lookId === "new")) ? "looks" : view === "mirror" && !three ? "closet" : view;
@@ -155,7 +164,7 @@ export function Wardrobe({ user, pieces: first, brands, brand: firstBrand, total
     <div className="min-h-dvh bg-cream lg:grid lg:grid-cols-[15.5rem_minmax(0,1fr)]">
       <aside className="sticky top-0 hidden h-dvh flex-col gap-1 rounded-r-[2rem] bg-white p-5 shadow-lift lg:flex">
         <div className="px-3 pb-8 pt-3"><Logo /></div>
-        <nav aria-label="Main" className="grid gap-1">{[...tabs, ["stylist", "sparkle", "Stylist"] as const].map(([v, icon, text]) => <button key={v} onClick={() => go(v)} aria-current={tab === v ? "page" : undefined} className={`flex min-h-12 items-center gap-3 rounded-2xl px-4 text-left font-medium ${tab === v ? "bg-brand/8 text-brand" : "text-muted hover:text-brand"}`}><Icon name={icon} />{text}</button>)}</nav>
+        <nav aria-label="Main" className="grid gap-1">{[...tabs, ["style", "swap", "Style a look"] as const, ["stylist", "sparkle", "Stylist"] as const].map(([v, icon, text]) => <button key={v} onClick={() => go(v)} aria-current={tab === v ? "page" : undefined} className={`flex min-h-12 items-center gap-3 rounded-2xl px-4 text-left font-medium ${tab === v ? "bg-brand/8 text-brand" : "text-muted hover:text-brand"}`}><Icon name={icon} />{text}</button>)}</nav>
         <div className="mt-auto rounded-3xl bg-blush/60 p-5">
           {me ? <><p className="display text-3xl font-semibold text-brand">{left}</p><p className="text-sm">of {limit} try-ons left today</p></> : <><p className="mb-3 text-sm">Add one photo and see any outfit on you.</p><button className="btn w-full" onClick={() => setPanel("auth")}>Sign up</button></>}
         </div>
@@ -166,12 +175,13 @@ export function Wardrobe({ user, pieces: first, brands, brand: firstBrand, total
         {note && at !== "look" && at !== "looks" && at !== "studio" && <p className="rise mb-4 rounded-2xl bg-white px-4 py-3 text-sm shadow-soft">{note}</p>}
         {error && !panel && <div className="mb-4"><Alert>{error} <button className="underline underline-offset-3" onClick={() => setError("")}>Dismiss</button></Alert></div>}
 
-        {at === "home" && <Home name={me?.name.split(" ")[0] ?? null} pieces={first} looks={looks} liked={[...likes].map((id) => known.get(id)).filter((p) => !!p)} start={first.length ? day % first.length : 0} photo={photo?.url ?? null} left={left} signedIn={!!me} go={go} onTry={tryOn} onPhotos={openPhotos} mirror={three} onAsk={(q) => void say(q)} />}
-        {at === "closet" && <Closet pieces={pieces} total={total} likes={likes} onLike={like} ask={ask} setAsk={setAsk} kind={kind} setKind={(k) => refind(brand, k)} brand={brand} setBrand={(b) => refind(b, kind)} brands={brands} reply={reply} searching={searching} onSearch={() => (ask.trim() ? void find(ask.trim(), brand, kind) : clear())} onStylist={() => (ask.trim() ? void say(ask.trim()) : go("stylist"))} onClear={clear} onTry={tryOn} go={go} />}
+        {at === "home" && <Home name={me?.name.split(" ")[0] ?? null} pieces={first} looks={looks} liked={mine} likes={likes} onKeep={like} start={first.length ? day % first.length : 0} photo={photo?.url ?? null} left={left} signedIn={!!me} go={go} onTry={tryOn} onPhotos={openPhotos} mirror={three} onAsk={(q) => void say(q)} />}
+        {at === "closet" && <Closet pieces={pieces} total={total} likes={likes} onLike={like} mine={mine} looks={looks} onEmpty={() => void emptyWardrobe()} ask={ask} setAsk={setAsk} kind={kind} setKind={(k) => refind(brand, k)} brand={brand} setBrand={(b) => refind(b, kind)} brands={brands} reply={reply} searching={searching} onSearch={() => (ask.trim() ? void find(ask.trim(), brand, kind) : clear())} onStylist={() => (ask.trim() ? void say(ask.trim()) : go("stylist"))} onClear={clear} onTry={tryOn} go={go} />}
         {at === "piece" && shown && <PieceView key={shown.id} p={shown} liked={likes.has(shown.id)} onLike={like} more={first.filter((p) => p.category === shown.category && p.id !== shown.id).slice(0, 12)} busy={!!busy} adding={!!base} sized={sized} mirror={three && pieces.some((p) => p.id === shown.id)} go={go} onBack={back("closet")} onTry={tryOn} onSize={openSize} />}
         {at === "looks" && <Looks looks={looks} go={go} onHeart={heart} onAdd={addPiece} />}
         {at === "look" && <LookView key={look?.id ?? "new"} look={look} before={(look ? photos.find((p) => p.id === look.photo)?.url : before) ?? null} fresh={lookId === "new"} waiting={busy} go={go} onBack={back("looks")} onHeart={heart} onAdd={addPiece} onGone={gone} onLink={linked} />}
         {at === "stylist" && <Stylist chat={chat} busy={thinking} error={chatError} likes={likes} onSay={(q) => void say(q)} onNew={() => { setChat([]); setChatError(""); }} onLike={like} onTry={tryOn} go={go} onBack={back("home")} />}
+        {at === "style" && <Board mine={mine} all={[...known.values()]} photo={photo?.url ?? null} busy={!!busy} left={left} signedIn={!!me} onTry={tryOn} onPhotos={openPhotos} onBack={back("closet")} onBrowse={() => go("closet")} />}
         {at === "studio" && look && <Studio key={look.id} look={look} left={left} onLeft={setLeft} onBack={() => { void load().catch(() => {}); back("looks")(); }} />}
         {at === "profile" && <Profile name={me?.name ?? null} photo={photo?.url ?? null} photos={photos.length} sized={sized} onPhotos={openPhotos} onSize={openSize} onSignUp={() => setPanel("auth")} />}
 
@@ -201,7 +211,7 @@ export function Wardrobe({ user, pieces: first, brands, brand: firstBrand, total
       </nav>
 
       <Dialog open={panel === "auth"} onClose={close} label="Create your wardrobe"><AuthForm onDone={() => { /* A full load, so the page comes back signed in. */ // eslint-disable-next-line @next/next/no-location-assign-relative-destination
-        location.assign(`/tryon?${new URLSearchParams({ view: at, ...((waiting.current ?? shown) && { piece: (waiting.current ?? shown)!.id }), add: "1" })}`); }} /></Dialog>
+        location.assign(`/tryon?${new URLSearchParams({ view: at, ...(([waiting.current].flat()[0] ?? shown) && { piece: ([waiting.current].flat()[0] ?? shown)!.id }), add: "1" })}`); }} /></Dialog>
       <Dialog open={panel === "photos"} onClose={close} label="Your photos" className="!w-[min(40rem,calc(100vw-2rem))]">
         <h2 className="mb-1 text-2xl">Your photos</h2><p className="mb-4 text-muted">Stand facing the camera, alone, in good light, with your whole body in view. Only you can see these.</p>
         <Alert>{error}</Alert>

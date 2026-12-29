@@ -27,7 +27,8 @@ const mac = (name: string, exp: number) => createHmac("sha256", process.env.AUTH
 /** Photos and looks are only reachable through links like this, which stop working after one to two hours. */
 export function signedUrl(name: string) {
   const exp = (Math.floor(Date.now() / HOUR) + 2) * HOUR; // steady within the hour, so browsers can cache
-  return `/api/files/${name}?e=${exp}&s=${mac(name, exp)}`;
+  // The key is part of the path: Hostinger drops everything after "?" on addresses that end in .jpg.
+  return `/api/files/${name}/${exp}/${mac(name, exp)}`;
 }
 export function checkSigned(name: string, e: string | null, s: string | null) {
   const exp = Number(e);

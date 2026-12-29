@@ -1,4 +1,5 @@
 "use client";
+import { KIND, KIND_PLURAL } from "@/lib/kinds";
 import Link from "next/link";
 import { useMemo, useRef, useState, useSyncExternalStore } from "react";
 import type { Measurements } from "@/db/schema";
@@ -9,9 +10,9 @@ import { copy, ShareSheet } from "./Share";
 import { Alert, Icon } from "./ui";
 
 export type SavedLook = { id: string; image_url: string; saved: boolean; edited: boolean; share: string | null; title: string; brand: string; garment: string; buy: boolean; photo: string | null; items: { id: string; title: string; category: string; image: string }[] };
-export type View = "home" | "closet" | "mirror" | "looks" | "profile" | "piece" | "look" | "studio" | "stylist";
+export type View = "home" | "closet" | "mirror" | "looks" | "profile" | "piece" | "look" | "studio" | "stylist" | "style";
 export type Go = (view: View, id?: string) => void;
-export const KIND: Record<string, string> = { full: "Full outfit", top: "Top", bottom: "Bottom" };
+export { KIND };
 
 // eslint-disable-next-line @next/next/no-img-element -- private links and small files, nothing for the image optimiser to do
 export const Pic = ({ src, alt = "", className = "", style }: { src: string; alt?: string; className?: string; style?: React.CSSProperties }) => <img src={src} alt={alt} loading="lazy" className={`bg-blush/50 object-cover object-top ${className}`} style={style} />;
@@ -32,27 +33,43 @@ const lean = {
   onPointerMove: (e: React.PointerEvent<HTMLElement>) => { if (e.pointerType !== "mouse" || matchMedia("(prefers-reduced-motion: reduce)").matches) return; const t = e.currentTarget, r = t.getBoundingClientRect(); t.style.transform = `perspective(700px) rotateY(${((e.clientX - r.left) / r.width - 0.5) * 9}deg) rotateX(${(0.5 - (e.clientY - r.top) / r.height) * 9}deg)`; },
   onPointerLeave: (e: React.PointerEvent<HTMLElement>) => { e.currentTarget.style.transform = ""; },
 };
-/** Today's looks as a stack of cards: swipe for the next, tap to open. */
-function Deck({ pieces, at, setAt, onOpen, onTry }: { pieces: Piece[]; at: number; setAt: (n: number) => void; onOpen: (p: Piece) => void; onTry: (p: Piece) => void }) {
-  const from = useRef<number | null>(null), moved = useRef(false), [x, setX] = useState(0), [held, setHeld] = useState(false);
-  const p = pieces[at % pieces.length], next = pieces[(at + 7) % pieces.length];
-  const flick = (by: number) => { setHeld(false); setX(by * 700); setTimeout(() => { setHeld(true); setX(0); setAt(at + 7); requestAnimationFrame(() => setHeld(false)); }, 220); };
-  const end = () => { if (from.current === null) return; from.current = null; if (Math.abs(x) > 80) flick(Math.sign(x)); else { setHeld(false); setX(0); } };
+/** Pieces the shopper threw out of the deck. Kept on this device, so they do not come round again. */
+const BIN = "mk_bin", binned = new Set<() => void>();
+const readBin = () => { try { return localStorage.getItem(BIN) ?? ""; } catch { return ""; } };
+const writeBin = (ids: string[]) => { try { localStorage.setItem(BIN, ids.slice(-400).join(",")); } catch { /* private mode: the bin lasts until the page is closed */ } binned.forEach((f) => f()); };
+const watchBin = (f: () => void) => { binned.add(f); return () => { binned.delete(f); }; };
+
+/** A stack of cards to sort through: swipe right to keep a piece in your wardrobe, left to throw it in the bin. */
+function Deck({ pieces, at, likes, onKeep, onOpen, onTry }: { pieces: Piece[]; at: number; likes: Set<string>; onKeep: (p: Piece) => void; onOpen: (p: Piece) => void; onTry: (p: Piece) => void }) {
+  const from = useRef<number | null>(null), moved = useRef(false), [x, setX] = useState(0), [held, setHeld] = useState(false), [seen, setSeen] = useState<string[]>([]);
+  const raw = useSyncExternalStore(watchBin, readBin, () => ""), bin = useMemo(() => raw.split(",").filter(Boolean), [raw]);
+  const rest = useMemo(() => { const n = pieces.length, out = new Set([...bin, ...seen]); return [...pieces.slice(at % n), ...pieces.slice(0, at % n)].filter((p) => !out.has(p.id) && !likes.has(p.id)); }, [pieces, at, bin, seen, likes]);
+  const p = rest[0], next = rest[1];
+  const sort = (keep: boolean) => { if (!p) return; setHeld(false); setX(keep ? 700 : -700); setTimeout(() => { setHeld(true); setX(0); if (keep) { onKeep(p); setSeen((c) => [...c, p.id]); } else writeBin([...bin, p.id]); requestAnimationFrame(() => setHeld(false)); }, 220); };
+  const end = () => { if (from.current === null) return; from.current = null; if (Math.abs(x) > 80) sort(x > 0); else { setHeld(false); setX(0); } };
+  if (!p) return <div className="card grid justify-items-center gap-3 !rounded-[2rem] p-8 text-center"><span className="grid h-16 w-16 place-items-center rounded-full bg-blush text-brand"><Icon name="check" size={32} /></span><p className="display text-lg font-semibold">You have sorted everything</p><p className="text-sm text-muted">New pieces show up here as sellers add them.</p>{(bin.length > 0 || seen.length > 0) && <button className="cta w-full !bg-cream" onClick={() => { writeBin([]); setSeen([]); }}>Empty the bin and start again</button>}</div>;
   return (
     <div className="relative">
-      {next !== p && <Pic src={next.image} className="absolute inset-0 h-full w-full rounded-[2rem] transition-transform duration-200" style={{ transform: `scale(${0.93 + Math.min(1, Math.abs(x) / 300) * 0.07}) translateY(${x ? 0 : 14}px)` }} />}
+      {next && <Pic src={next.image} className="absolute inset-x-0 top-0 aspect-[4/5] w-full rounded-[2rem] transition-transform duration-200" style={{ transform: `scale(${0.93 + Math.min(1, Math.abs(x) / 300) * 0.07}) translateY(${x ? 0 : 14}px)` }} />}
       <div className={`relative touch-pan-y select-none overflow-hidden rounded-[2rem] bg-blush shadow-lift ${held ? "" : "transition-transform duration-200"}`} style={{ transform: `translateX(${x}px) rotate(${x / 28}deg)` }}
         onPointerDown={(e) => { if (e.button) return; from.current = e.clientX; moved.current = false; setHeld(true); }}
         onPointerMove={(e) => { if (from.current === null) return; const d = e.clientX - from.current; if (Math.abs(d) > 6 && !moved.current) { moved.current = true; e.currentTarget.setPointerCapture(e.pointerId); } if (moved.current) setX(d); }}
         onPointerUp={end} onPointerCancel={end} onDragStart={(e) => e.preventDefault()} onClickCapture={(e) => { if (moved.current) { e.preventDefault(); e.stopPropagation(); moved.current = false; } }}>
         <button onClick={() => onOpen(p)} aria-label={`See ${p.title}`} className="block w-full"><Pic src={p.image} className="aspect-[4/5] w-full" /></button>
         <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/75 via-black/10 via-50% to-transparent" />
+        <span aria-hidden className="pointer-events-none absolute left-5 top-5 -rotate-12 rounded-2xl border-[3px] border-white bg-brand px-4 py-1.5 text-lg font-bold uppercase tracking-wide text-white" style={{ opacity: Math.max(0, Math.min(1, (x - 20) / 70)) }}>Wardrobe</span>
+        <span aria-hidden className="pointer-events-none absolute right-5 top-5 rotate-12 rounded-2xl border-[3px] border-white bg-night px-4 py-1.5 text-lg font-bold uppercase tracking-wide text-white" style={{ opacity: Math.max(0, Math.min(1, (-x - 20) / 70)) }}>Bin</span>
         <div className="pointer-events-none absolute inset-x-0 bottom-0 flex items-end justify-between gap-4 p-6 text-white">
           <div className="min-w-0"><Tag>{KIND[p.category] ?? "New in"}</Tag><p className="display mt-3 line-clamp-2 text-xl leading-snug">{p.title}</p><p className="mt-1 text-sm text-white/85">{p.brand}{p.price != null && ` · ${rupees(p.price)}`}</p></div>
           <button onClick={() => onTry(p)} aria-label={`Try on ${p.title}`} className="pointer-events-auto grid h-14 w-14 shrink-0 place-items-center rounded-full bg-brand text-white shadow-lg transition hover:bg-brand-dark active:scale-95"><Icon name="style" /></button>
         </div>
       </div>
-      <p className="mt-6 text-center text-sm text-muted">Swipe for the next one</p>
+      <div className="mt-5 flex items-center justify-center gap-5">
+        <button onClick={() => sort(false)} aria-label={`Throw ${p.title} in the bin`} className="round !h-14 !w-14 text-2xl text-muted">✕</button>
+        <p className="text-center text-sm text-muted">Swipe left to bin,<br />right to keep</p>
+        <button onClick={() => sort(true)} aria-label={`Keep ${p.title} in my wardrobe`} className="round !h-14 !w-14 !bg-brand !text-white"><Icon name="heart" /></button>
+      </div>
+      {bin.length > 0 && <p className="mt-2 text-center text-sm text-muted">{bin.length} in the bin · <button className="link" onClick={() => writeBin([])}>Empty the bin</button></p>}
     </div>
   );
 }
@@ -64,9 +81,8 @@ const Strip = ({ pieces, go }: { pieces: Piece[]; go: Go }) => (
   </ul>
 );
 
-export function Home({ name, pieces, looks, liked, start, photo, left, signedIn, go, onTry, onPhotos, onAsk, mirror }: { name: string | null; pieces: Piece[]; looks: SavedLook[]; liked: Piece[]; start: number; photo: string | null; left: number; signedIn: boolean; go: Go; onTry: (p: Piece) => void; onPhotos: () => void; onAsk: (q: string) => void; mirror: boolean }) {
+export function Home({ name, pieces, looks, liked, likes, onKeep, start, photo, left, signedIn, go, onTry, onPhotos, onAsk, mirror }: { name: string | null; pieces: Piece[]; looks: SavedLook[]; liked: Piece[]; likes: Set<string>; onKeep: (p: Piece) => void; start: number; photo: string | null; left: number; signedIn: boolean; go: Go; onTry: (p: Piece) => void; onPhotos: () => void; onAsk: (q: string) => void; mirror: boolean }) {
   const [at, setAt] = useState(start), hello = useSyncExternalStore(() => () => {}, hour, () => "Welcome,");
-  const today = pieces.length ? pieces[at % pieces.length] : null;
   return (
     <>
       <header className="mb-5 flex items-center justify-between gap-4">
@@ -75,13 +91,13 @@ export function Home({ name, pieces, looks, liked, start, photo, left, signedIn,
       </header>
       <p className="mb-7 inline-flex items-center gap-2 rounded-full border border-brand/10 bg-white/70 px-4 py-2.5 text-sm font-medium"><Icon name="sparkle" size={18} className="text-brand" />{!signedIn ? "One photo is all you need" : photo ? `${left} try-ons left today` : "Add your photo to begin"}</p>
       <div className="grid gap-8 lg:grid-cols-[minmax(0,25rem)_minmax(0,1fr)] lg:gap-10">
-        {today && <Row title="Today’s look" more={<TextButton onClick={() => setAt(at + 7)}>Shuffle</TextButton>}>
-          <Deck pieces={pieces} at={at} setAt={setAt} onOpen={(p) => go("piece", p.id)} onTry={onTry} />
+        {pieces.length > 0 && <Row title="Keep or bin" more={<TextButton onClick={() => setAt(at + 7)}>Shuffle</TextButton>}>
+          <Deck pieces={pieces} at={at} likes={likes} onKeep={onKeep} onOpen={(p) => go("piece", p.id)} onTry={onTry} />
         </Row>}
         <div className="grid min-w-0 content-start gap-8">
           <Row title="Quick actions">
-            <div className="grid grid-cols-2 gap-4">
-              {[["scan", photo ? "Change photo" : "Add your photo", onPhotos], mirror ? ["style", "Open the mirror", () => go("mirror")] : ["hanger", "Browse clothes", () => go("closet")]].map(([icon, text, fn]) => <button key={text as string} onClick={fn as () => void} className="card grid justify-items-center gap-3 px-3 py-6 font-medium transition hover:shadow-lift"><span className="grid h-12 w-12 place-items-center rounded-full bg-blush/60 text-brand"><Icon name={icon as string} /></span>{text as string}</button>)}
+            <div className="grid grid-cols-3 gap-3">
+              {[["scan", photo ? "Change photo" : "Add your photo", onPhotos], ["swap", "Style a look", () => go("style")], mirror ? ["style", "Open the mirror", () => go("mirror")] : ["hanger", "Browse clothes", () => go("closet")]].map(([icon, text, fn]) => <button key={text as string} onClick={fn as () => void} className="card grid justify-items-center gap-3 px-2 py-5 text-center text-sm font-medium leading-tight transition hover:shadow-lift"><span className="grid h-12 w-12 place-items-center rounded-full bg-blush/60 text-brand"><Icon name={icon as string} /></span>{text as string}</button>)}
             </div>
           </Row>
           <Row title="Ask the stylist">
@@ -90,7 +106,7 @@ export function Home({ name, pieces, looks, liked, start, photo, left, signedIn,
               <div className="mt-3 flex flex-wrap gap-2">{["Winter wedding", "Office, under ₹2,000", "Festive in red"].map((q) => <button type="button" key={q} onClick={() => onAsk(q)} className="min-h-10 rounded-full bg-blush/60 px-4 text-sm text-brand-dark hover:bg-blush">{q}</button>)}</div>
             </form>
           </Row>
-          {liked.length > 0 && <Row title="Saved for later" more={<TextButton onClick={() => go("closet")}>View all</TextButton>}><Strip pieces={liked.slice(0, 12)} go={go} /></Row>}
+          {liked.length > 0 && <Row title="My wardrobe" more={<TextButton onClick={() => go("closet")}>View all</TextButton>}><Strip pieces={liked.slice(0, 12)} go={go} /></Row>}
           {looks.length > 0 && <Row title="Your looks" more={<TextButton onClick={() => go("looks")}>View all</TextButton>}><ul className="no-bar -mx-5 flex gap-4 overflow-x-auto px-5 pb-2 lg:mx-0 lg:px-0">{looks.slice(0, 8).map((l) => <li key={l.id} className="w-32 shrink-0"><button onClick={() => go("look", l.id)} aria-label={`Open ${l.title}`} className="card block w-full p-2 transition hover:shadow-lift"><Pic src={l.image_url} className="aspect-[3/4] w-full rounded-2xl" /></button></li>)}</ul></Row>}
         </div>
         {pieces.length > 0 && <div className="min-w-0 lg:col-span-2"><Row title="Recently added" more={<TextButton onClick={() => go("closet")}>View all</TextButton>}><Strip pieces={pieces.slice(0, 12)} go={go} /></Row></div>}
@@ -99,36 +115,40 @@ export function Home({ name, pieces, looks, liked, start, photo, left, signedIn,
   );
 }
 
-export function Closet({ pieces: all, total, likes, onLike, ask, setAsk, kind, setKind, brand, setBrand, brands, reply, searching, onSearch, onStylist, onClear, onTry, go }: { pieces: Piece[]; total: number; likes: Set<string>; onLike: (p: Piece) => void; ask: string; setAsk: (s: string) => void; kind: string; setKind: (k: string) => void; brand: string; setBrand: (b: string) => void; brands: { slug: string; name: string }[]; reply: string; searching: boolean; onSearch: () => void; onStylist: () => void; onClear: () => void; onTry: (p: Piece) => void; go: Go }) {
+export function Closet({ pieces: all, total, likes, onLike, mine, looks, onEmpty, ask, setAsk, kind, setKind, brand, setBrand, brands, reply, searching, onSearch, onStylist, onClear, onTry, go }: { pieces: Piece[]; total: number; likes: Set<string>; onLike: (p: Piece) => void; mine: Piece[]; looks: SavedLook[]; onEmpty: () => void; ask: string; setAsk: (s: string) => void; kind: string; setKind: (k: string) => void; brand: string; setBrand: (b: string) => void; brands: { slug: string; name: string }[]; reply: string; searching: boolean; onSearch: () => void; onStylist: () => void; onClear: () => void; onTry: (p: Piece) => void; go: Go }) {
   const [sort, setSort] = useState(""), [cap, setCap] = useState(0), [only, setOnly] = useState(false);
   const pieces = useMemo(() => {
-    const list = all.filter((p) => (!only || likes.has(p.id)) && (!cap || (p.price != null && p.price <= cap)));
+    const list = (only ? mine.filter((p) => !kind || p.category === kind) : all).filter((p) => !cap || (p.price != null && p.price <= cap));
     return sort ? list.sort((a, b) => (a.price == null ? 1 : b.price == null ? -1 : sort === "low" ? a.price - b.price : b.price - a.price)) : list;
-  }, [all, likes, sort, cap, only]);
+  }, [all, mine, kind, sort, cap, only]);
+  // The newest look of each piece, so a piece already tried on shows the shopper wearing it.
+  const worn = useMemo(() => { const m = new Map<string, SavedLook>(); for (const l of looks) if (!m.has(l.garment)) m.set(l.garment, l); return m; }, [looks]);
   const narrowed = only || !!cap, shownTotal = narrowed ? pieces.length : total;
   return (
     <>
-      <header className="mb-5"><h1 className="text-3xl font-bold lg:text-4xl">Wardrobe</h1><p className="text-sm text-muted" role="status">{searching ? "Looking…" : `${shownTotal} ${shownTotal === 1 ? "piece" : "pieces"}`}</p></header>
+      <header className="mb-5 flex flex-wrap items-end justify-between gap-x-6 gap-y-3">
+        <div><h1 className="text-3xl font-bold lg:text-4xl">{only ? "My wardrobe" : "Wardrobe"}</h1><p className="text-sm text-muted" role="status">{searching && !only ? "Looking…" : `${shownTotal} ${shownTotal === 1 ? "piece" : "pieces"}`}{only && mine.length > 0 && <> · <button className="link" onClick={() => go("style")}>Style a look</button> · <button className="link" onClick={onEmpty}>Empty my wardrobe</button></>}</p></div>
+        <div className="flex rounded-full bg-white p-1 shadow-soft" role="group" aria-label="Which clothes to show">{[[false, "All clothes"], [true, `My wardrobe${mine.length ? ` (${mine.length})` : ""}`]].map(([v, t]) => <button key={String(v)} aria-pressed={only === v} onClick={() => setOnly(v as boolean)} className={`min-h-11 rounded-full px-4 text-sm font-medium transition ${only === v ? "bg-brand text-white" : "text-muted hover:text-ink"}`}>{t}</button>)}</div>
+      </header>
       <div className="lg:flex lg:items-start lg:gap-6">
-        <form role="search" className="relative flex gap-3 lg:w-[22rem] lg:shrink-0" onSubmit={(e) => { e.preventDefault(); onSearch(); }}>
+        {!only && <form role="search" className="relative flex gap-3 lg:w-[22rem] lg:shrink-0" onSubmit={(e) => { e.preventDefault(); onSearch(); }}>
           <Icon name="search" size={20} className="absolute left-4 top-3.5 text-muted" />
           <input value={ask} onChange={(e) => setAsk(e.target.value)} maxLength={200} aria-label="Search the wardrobe" placeholder="Search clothes" className="min-h-12 w-full min-w-0 rounded-full bg-white pl-12 pr-4 shadow-soft placeholder:text-muted" />
           <button type="button" className="round !h-12 !w-12 !bg-brand !text-white" onClick={onStylist} aria-label="Ask the stylist"><Icon name="sparkle" size={20} /></button>
-        </form>
+        </form>}
         <div className="no-bar -mx-5 mt-4 flex gap-3 overflow-x-auto px-5 py-2 lg:mx-0 lg:mt-0 lg:flex-wrap lg:overflow-visible lg:px-0 lg:py-0.5" role="group" aria-label="Filters">
-          {[["", "All items"], ["full", "Outfits"], ["top", "Tops"], ["bottom", "Bottoms"]].map(([v, t]) => <button key={v} className="chip" aria-pressed={kind === v} onClick={() => setKind(v)}>{t}</button>)}
-          {brands.length > 1 && <select aria-label="Brand" className="chip" value={brand} onChange={(e) => setBrand(e.target.value)}><option value="">All brands</option>{brands.map((b) => <option key={b.slug} value={b.slug}>{b.name}</option>)}</select>}
-          <button className="chip" aria-pressed={only} onClick={() => setOnly(!only)}>♥ Saved{likes.size > 0 && ` (${likes.size})`}</button>
+          {[["", "All items"], ...Object.entries(KIND_PLURAL)].map(([v, t]) => <button key={v} className="chip" aria-pressed={kind === v} onClick={() => setKind(v)}>{t}</button>)}
+          {!only && brands.length > 1 && <select aria-label="Brand" className="chip" value={brand} onChange={(e) => setBrand(e.target.value)}><option value="">All brands</option>{brands.map((b) => <option key={b.slug} value={b.slug}>{b.name}</option>)}</select>}
           <select aria-label="Price" className="chip" value={cap} onChange={(e) => setCap(Number(e.target.value))}><option value={0}>Any price</option>{[1000, 2000, 3500, 5000, 10000].map((n) => <option key={n} value={n}>Under {rupees(n)}</option>)}</select>
           <select aria-label="Sort" className="chip" value={sort} onChange={(e) => setSort(e.target.value)}><option value="">Newest first</option><option value="low">Price: low to high</option><option value="high">Price: high to low</option></select>
         </div>
       </div>
-      {reply && <p className="rise mt-4 flex items-start gap-3 rounded-3xl border border-brand/10 bg-gradient-to-r from-blush/70 to-white p-4" role="status"><span className="round !h-10 !w-10 text-brand"><Icon name="sparkle" size={20} /></span><span className="self-center">{reply} <button onClick={onClear} className="link whitespace-nowrap">Show everything</button></span></p>}
+      {reply && !only && <p className="rise mt-4 flex items-start gap-3 rounded-3xl border border-brand/10 bg-gradient-to-r from-blush/70 to-white p-4" role="status"><span className="round !h-10 !w-10 text-brand"><Icon name="sparkle" size={20} /></span><span className="self-center">{reply} <button onClick={onClear} className="link whitespace-nowrap">Show everything</button></span></p>}
       <ul className={`mt-5 grid grid-cols-2 gap-4 transition-opacity sm:grid-cols-3 lg:grid-cols-[repeat(auto-fill,minmax(13rem,1fr))] lg:gap-5 ${searching ? "opacity-50" : ""}`}>
-        {pieces.map((p) => <li key={p.id} className="relative min-w-0 transition-transform duration-150" {...lean}><button onClick={() => go("piece", p.id)} className="card group block w-full !rounded-[2rem] p-3 text-left transition hover:shadow-lift">
-          <Pic src={p.image} className="aspect-[4/5] w-full rounded-3xl" />{p.featured && <span className="glass absolute left-5 top-5 px-3 py-1 text-[.75rem] font-medium">Featured</span>}<span className="display mt-3 block truncate px-1 font-semibold">{p.title}</span><span className="block truncate px-1 pb-1 text-[.8rem] text-muted">{p.brand}{p.price != null && ` • ${rupees(p.price)}`}</span></button><button onClick={() => onLike(p)} aria-pressed={likes.has(p.id)} aria-label={`Save ${p.title}`} className={`absolute right-5 top-5 grid h-11 w-11 place-items-center transition active:scale-90 ${likes.has(p.id) ? "rounded-full bg-brand shadow-lg" : "glass"}`}><Icon key={String(likes.has(p.id))} name={likes.has(p.id) ? "heart" : "heart-outline"} size={20} className={`text-white ${likes.has(p.id) ? "pop" : ""}`} /></button><button onClick={() => onTry(p)} aria-label={`Try on ${p.title}`} className="absolute bottom-20 right-5 grid h-11 w-11 place-items-center rounded-full bg-brand text-white shadow-lg transition hover:bg-brand-dark active:scale-90"><Icon name="style" size={20} /></button></li>)}
+        {pieces.map((p) => { const look = only ? worn.get(p.id) : undefined; return <li key={p.id} className="relative min-w-0 transition-transform duration-150" {...lean}><button onClick={() => (look ? go("look", look.id) : go("piece", p.id))} className="card group block w-full !rounded-[2rem] p-3 text-left transition hover:shadow-lift">
+          <Pic src={look?.image_url ?? p.image} className="aspect-[4/5] w-full rounded-3xl" />{look && <span className="glass absolute left-5 top-5 px-3 py-1 text-[.75rem] font-medium">On you</span>}{p.featured && !only && <span className="glass absolute left-5 top-5 px-3 py-1 text-[.75rem] font-medium">Featured</span>}<span className="display mt-3 block truncate px-1 font-semibold">{p.title}</span><span className="block truncate px-1 pb-1 text-[.8rem] text-muted">{p.brand}{p.price != null && ` • ${rupees(p.price)}`}</span></button>{only ? <button onClick={() => onLike(p)} aria-label={`Remove ${p.title} from my wardrobe`} title="Remove from my wardrobe" className="glass absolute right-5 top-5 grid h-11 w-11 place-items-center text-lg text-white transition active:scale-90">✕</button> : <button onClick={() => onLike(p)} aria-pressed={likes.has(p.id)} aria-label={likes.has(p.id) ? `Remove ${p.title} from my wardrobe` : `Add ${p.title} to my wardrobe`} className={`absolute right-5 top-5 grid h-11 w-11 place-items-center transition active:scale-90 ${likes.has(p.id) ? "rounded-full bg-brand shadow-lg" : "glass"}`}><Icon key={String(likes.has(p.id))} name={likes.has(p.id) ? "heart" : "heart-outline"} size={20} className={`text-white ${likes.has(p.id) ? "pop" : ""}`} /></button>}<button onClick={() => onTry(p)} aria-label={`Try on ${p.title}`} className="absolute bottom-20 right-5 grid h-11 w-11 place-items-center rounded-full bg-brand text-white shadow-lg transition hover:bg-brand-dark active:scale-90"><Icon name="style" size={20} /></button></li>; })}
       </ul>
-      {!pieces.length && !searching && (narrowed ? <Empty title={only && !likes.size ? "Nothing saved yet" : "Nothing matches"} text={only && !likes.size ? "Press the heart on a piece to keep it here." : "Try a higher price, or show everything."} action={<button className="cta w-full" onClick={() => { setOnly(false); setCap(0); }}>Show everything</button>} /> : <Empty title={reply ? "Nothing on the rail" : "The rail is empty"} text={reply ? "Try other words, or show everything." : "New clothes appear here as brands join."} />)}
+      {!pieces.length && !searching && (narrowed ? <Empty title={only && !mine.length ? "Your wardrobe is empty" : "Nothing matches"} text={only && !mine.length ? "Press the heart on a piece, or try one on, and it is kept here." : "Try a higher price, or show everything."} action={<button className="cta w-full" onClick={() => { if (only && !mine.length) setOnly(false); else { setCap(0); setKind(""); } }}>{only && !mine.length ? "Browse all clothes" : "Show everything"}</button>} /> : <Empty title={reply ? "Nothing on the rail" : "The rail is empty"} text={reply ? "Try other words, or show everything." : "New clothes appear here as brands join."} />)}
       {!narrowed && total > pieces.length && pieces.length > 0 && <p className="mt-6 text-center text-sm text-muted">Showing {pieces.length} of {total}. Search to find the rest.</p>}
     </>
   );
@@ -143,7 +163,7 @@ export function PieceView({ p, liked, onLike, more, busy, adding, sized, mirror,
   const send = async () => { const url = `${location.origin}/tryon?piece=${p.id}`; if (navigator.share) await navigator.share({ title: p.title, text: `Try this on yourself: ${p.title} from ${p.brand}`, url }).catch(() => {}); else if (await copy(url)) { setSent(true); setTimeout(() => setSent(false), 2200); } };
   return (
     <>
-      <Bar title="Wardrobe" onBack={onBack}><button className="round" onClick={() => onLike(p)} aria-pressed={liked} aria-label="Save for later"><Icon key={String(liked)} name={liked ? "heart" : "heart-outline"} size={20} className={liked ? "pop text-brand" : ""} /></button></Bar>
+      <Bar title="Wardrobe" onBack={onBack}><button className="round" onClick={() => onLike(p)} aria-pressed={liked} aria-label={liked ? "Remove from my wardrobe" : "Add to my wardrobe"}><Icon key={String(liked)} name={liked ? "heart" : "heart-outline"} size={20} className={liked ? "pop text-brand" : ""} /></button></Bar>
       <div className="grid gap-6 lg:grid-cols-[minmax(0,28rem)_minmax(0,1fr)] lg:gap-12">
         <div className="relative overflow-hidden rounded-[2.5rem] bg-blush shadow-lift">
           <Pic src={p.image} alt={p.title} className="aspect-[3/4] w-full" />

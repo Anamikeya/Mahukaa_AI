@@ -1,3 +1,4 @@
+import { isClothing } from "./kinds";
 /** Body measurements each size is made for, in inches. */
 export type SizeRow = { size: string; bust: number; waist: number; hip: number };
 export type Body = { bust?: number; waist?: number; hip?: number };
@@ -17,7 +18,7 @@ export const DEFAULT_CHART: SizeRow[] = [
  */
 export function suggestSize(body: Body | null | undefined, chart: SizeRow[], category: string): SizeAdvice | null {
   const parts = PARTS.filter((p) => body?.[p] && (category === "top" ? p !== "hip" : category === "bottom" ? p !== "bust" : true));
-  if (!parts.length || !chart.length) return null;
+  if (!parts.length || !chart.length || !isClothing(category)) return null;
   const scored = chart.map((row) => {
     const gaps = parts.map((p) => ({ part: p, gap: row[p] - body![p]! })); // negative = tight
     return { row, gaps, cost: gaps.reduce((s, { gap }) => s + (gap < 0 ? -gap * 3 : gap), 0) };

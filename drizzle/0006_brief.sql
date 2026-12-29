@@ -1,0 +1,1 @@
+ALTER TABLE `garments` ADD `brief` varchar(900);

@@ -9,3 +9,10 @@ next-env.d.ts
 sdk/dist
 public/widget.js
 public/vision
+
+# Live server settings
+deploy/*.env
+
+# Private notes and passwords
+Hostinger/
+*[Pp]assword*.txt

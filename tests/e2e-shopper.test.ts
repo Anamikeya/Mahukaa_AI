@@ -64,10 +64,18 @@ describe("shopper wardrobe", () => {
   it("saves pieces for later", async () => {
     expect((await new Person().call("/api/likes", { json: { garment: gid, on: true } })).status).toBe(401);
     for (let i = 0; i < 2; i++) expect((await shopper.call("/api/likes", { json: { garment: gid, on: true } })).status).toBe(200);
-    expect((await shopper.call("/api/likes")).body.ids).toEqual([gid]);
+    const kept = (await shopper.call("/api/likes")).body; expect(kept.ids).toEqual([gid]); expect(kept.pieces[0]).toMatchObject({ id: gid, title: "Test Anarkali" });
     expect((await stranger.call("/api/likes")).body.ids).toEqual([]);
     await shopper.call("/api/likes", { json: { garment: gid, on: false } });
     expect((await shopper.call("/api/likes")).body.ids).toEqual([]);
+    // Trying a piece on puts it in the wardrobe, even when the look already exists; emptying the wardrobe keeps the looks.
+    expect((await shopper.call("/api/looks", { json: { garment: gid, photo: photoId } })).body.reused).toBe(true);
+    expect((await shopper.call("/api/likes")).body.ids).toEqual([gid]);
+    expect((await stranger.call("/api/likes", { method: "DELETE" })).status).toBe(200);
+    expect((await shopper.call("/api/likes")).body.ids).toEqual([gid]);
+    expect((await shopper.call("/api/likes", { method: "DELETE" })).status).toBe(200);
+    expect((await shopper.call("/api/likes")).body.ids).toEqual([]);
+    expect((await shopper.call("/api/looks")).body.looks.length).toBeGreaterThan(0);
   });
   it("chats with the stylist and writes a post", async () => {
     const chat = await shopper.call("/api/stylist", { json: { messages: [{ role: "user", text: "hello" }, { role: "assistant", text: "Hi! What is the occasion?" }, { role: "user", text: "anarkali for a wedding" }] } });
@@ -96,7 +104,9 @@ describe("shopper wardrobe", () => {
     expect((await stranger.call(`/api/looks/${lookId}`)).status).toBe(404);
     expect((await stranger.call("/api/looks", { json: { garment: gid, photo: photoId } })).status).toBe(404);
     expect((await stranger.call(`/api/photos/${photoId}`, { method: "DELETE" })).status).toBe(404);
-    expect((await stranger.call(lookUrl.split("?")[0])).status).toBe(404);
+    const parts = lookUrl.split("/"), key = parts.pop()!; // the last part of the address is its key
+    expect((await stranger.call(parts.join("/"))).status).toBe(404); // no key
+    expect((await stranger.call([...parts, key[0] === "A" ? `B${key.slice(1)}` : `A${key.slice(1)}`].join("/"))).status).toBe(404); // wrong key
     await expect(api.tryons.get(lookId)).rejects.toMatchObject({ status: 404 }); // not even the brand
   });
   it("gives sellers a shop page and WhatsApp orders", async () => {
@@ -128,7 +138,7 @@ describe("shopper wardrobe", () => {
     // Extra try-ons are used once the plan's own are gone.
     await db.update(brands).set({ plan: "trial", billing: "active" }).where(eq(brands.id, b.id));
     await db.insert(tryons).values(Array.from({ length: 25 }, (_, i) => ({ publicId: `${run}fill${String(i).padStart(2, "0")}`.padEnd(32, "0").slice(0, 32), brandId: b.id, garmentId: 0, source: "api", status: "completed" })));
-    const extra = await shopper.call("/api/looks", { json: { garment: gidS, photo: photoId } }); expect(extra.status, JSON.stringify(extra.body)).toBe(202);
+    const mine = (await stranger.photo()).body.photo.id, extra = await stranger.call("/api/looks", { json: { garment: gidS, photo: mine } }); expect(extra.status, JSON.stringify(extra.body)).toBe(202);
     expect((await wallet()).bonusTryons).toBe(49);
     // A wallet too far below zero switches Buy off, and it comes back when money is added.
     await db.update(brands).set({ wallet: -20000 }).where(eq(brands.id, b.id));
@@ -138,6 +148,21 @@ describe("shopper wardrobe", () => {
     expect((await seller.call("/api/brand", { method: "PATCH", json: { whatsapp: "12" } })).status).toBe(400);
     expect((await seller.call("/api/brand", { method: "PATCH", json: { whatsapp: null, about: "Handmade in Jaipur" } })).status).toBe(200);
     expect((await visitor.call(`/go/${made.body.garment.id}`)).status).toBe(404);
+  });
+  it("wears an outfit, shoes and jewellery in one try-on", async () => {
+    const shoes = await api.garments.upsert({ sku: "SHOE/1", title: "Gold Heels", category: "shoes", image: await pic("#cb3") }), ring = await api.garments.upsert({ sku: "JEWEL/1", title: "Jhumka Earrings", category: "jewel", image: await pic("#fd0") });
+    const styler = await new Person().join("styler"), photo = (await styler.photo()).body.photo.id, before = (await styler.call("/api/looks")).body.left;
+    expect((await styler.call("/api/looks", { json: { garments: [shoes.id, shoes.id], photo } })).body.error.code).toBe("clash");
+    expect((await styler.call("/api/looks", { json: { garments: [gid, "nope"], photo } })).status).toBe(404);
+    const made = await styler.call("/api/looks", { json: { garments: [ring.id, shoes.id, gid], photo } }); expect(made.status, JSON.stringify(made.body)).toBe(202);
+    expect(made.body.left).toBe(before - 1); // three pieces, one try-on
+    expect((await styler.done(made.body.look.id)).status).toBe("completed");
+    const { looks } = (await styler.call("/api/looks")).body; expect(looks).toHaveLength(1);
+    expect(looks[0].items.map((i: { category: string }) => i.category)).toEqual(["full", "shoes", "jewel"]);
+    expect((await styler.call("/api/likes")).body.ids.sort()).toEqual([gid, shoes.id, ring.id].sort()); // all three land in the wardrobe
+    expect((await styler.call("/api/looks", { json: { garments: [gid, shoes.id, ring.id], photo } })).body.reused).toBe(true);
+    expect((await styler.call("/api/looks", { json: { garments: [gid, shoes.id], photo } })).status).toBe(202); // a different set is a new look
+    expect((await styler.call("/api/closet?category=shoes")).body.pieces.map((x: { id: string }) => x.id)).toContain(shoes.id);
   });
   it("counts Buy presses", async () => { const r = await shopper.call(`/go/${gid}`); expect(r.status).toBe(302); expect(r.headers.get("location")).toBe("https://shop.example.com/red"); expect((await db.select().from(clicks).where(eq(clicks.brandId, brandId))).length).toBe(2); });
   it("really deletes", async () => {

@@ -2,7 +2,8 @@ import type { Brand } from "@/db/schema";
 
 /**
  * What a brand costs us, in rupees, rounded up. One Gemini picture is $0.0336 plus about $0.006 for the photos sent and
- * the checks, at ₹97 to the dollar. Razorpay takes 2% plus 0.9% for subscriptions, plus 18% GST on that fee.
+ * the checks, at ₹97 to the dollar. A try-on that fails its quality check is drawn a second time (TRYON_RETRIES), which costs
+ * another picture and is not counted here: watch the "tryon" log lines for how often that happens. Razorpay takes 2% plus 0.9% for subscriptions, plus 18% GST on that fee.
  */
 export const COST = { picture: 4, fee: 0.0342 };
 /** Prices in rupees per month, before GST. Limits are set so a brand that uses every try-on still leaves 50% profit (checked by a test). */

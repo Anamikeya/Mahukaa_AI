@@ -1,4 +1,5 @@
 import "server-only";
+import { KINDS } from "./kinds";
 import { and, desc, eq, ne, sql } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "@/db";
@@ -13,7 +14,7 @@ const link = z.url({ protocol: /^https?$/, error: "must be a web link" }).max(50
 export const GarmentInput = z.object({
   sku: z.string().trim().min(1).max(100),
   title: z.string().trim().min(2).max(200),
-  category: z.enum(["full", "top", "bottom"]).default("full"),
+  category: z.enum(KINDS).default("full"),
   /** Rupees. */
   price: z.number().min(0).max(10_000_000).nullish(),
   product_url: link.nullish(),
@@ -21,7 +22,7 @@ export const GarmentInput = z.object({
   image_url: link.optional(),
   image_base64: z.string().max(14_000_000).optional(),
 });
-export const GarmentPatch = GarmentInput.partial().extend({ category: z.enum(["full", "top", "bottom"]).optional(), status: z.enum(["active", "hidden"]).optional() });
+export const GarmentPatch = GarmentInput.partial().extend({ category: z.enum(KINDS).optional(), status: z.enum(["active", "hidden"]).optional() });
 type Patch = z.infer<typeof GarmentPatch>;
 
 export const publicGarment = (g: Garment) => ({
@@ -67,7 +68,7 @@ export async function upsertGarment(brand: Brand, input: z.infer<typeof GarmentI
 export async function patchGarment(g: Garment, p: Patch, file?: Buffer) {
   if (p.sku && p.sku !== g.sku && (await db.select({ id: garments.id }).from(garments).where(and(eq(garments.brandId, g.brandId), eq(garments.sku, p.sku)))).length) throw new HttpError(409, "Another item already uses this code.", "sku_taken");
   const image = await storeImage(p, file);
-  const set = { ...columns(p), ...(image && { image }) };
+  const set = { ...columns(p), ...(image && { image, brief: null }) };
   if (Object.keys(set).length) await db.update(garments).set(set).where(eq(garments.id, g.id));
   if (image) await remove("garments", g.image);
   return (await db.select().from(garments).where(eq(garments.id, g.id)))[0];

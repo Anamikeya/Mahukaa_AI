@@ -84,6 +84,8 @@ export const garments = mysqlTable("garments", {
   productUrl: varchar("product_url", { length: 500 }),
   image: varchar("image", { length: 60 }).notNull(),
   status: varchar("status", { length: 8 }).notNull().default("active"), // active | hidden | deleted
+  /** What the product looks like, read once from its photo by AI and given to every try-on. Cleared when the photo changes. */
+  brief: varchar("brief", { length: 900 }),
   /** While this is in the future the piece is shown first, marked Featured. */
   featuredUntil: datetime("featured_until"),
   createdAt: created(),
@@ -119,6 +121,8 @@ export const tryons = mysqlTable("tryons", {
   /** Set while the shopper shares this look on a public page. */
   shareId: varchar("share_id", { length: 20 }),
   shareViews: int("share_views").notNull().default(0),
+  /** Ids of the other pieces worn in the same picture: shoes, jewellery and so on. One try-on, however many pieces. */
+  extras: json("extras").$type<number[]>(),
   /** How the shopper has arranged this look in the editor. */
   layers: json("layers").$type<Design>(),
   createdAt: created(),

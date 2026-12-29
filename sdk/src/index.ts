@@ -1,6 +1,6 @@
 /** Server-side client for the Mahukaa AI API. Uses your secret key, so never ship it to a browser. */
 
-export type Category = "full" | "top" | "bottom";
+export type Category = "full" | "top" | "bottom" | "shoes" | "jewel" | "extra";
 export type Garment = { id: string; sku: string; title: string; category: Category; tags: string[]; price: number | null; product_url: string | null; image_url: string; status: "active" | "hidden" };
 export type GarmentInput = {
   /** Your own product code. Sending the same SKU again updates that item. */

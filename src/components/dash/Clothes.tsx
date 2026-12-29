@@ -1,4 +1,5 @@
 "use client";
+import { KIND } from "@/lib/kinds";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { parseCsv } from "@/lib/csv";
@@ -6,7 +7,7 @@ import { api, message, PHOTO_TYPES, rupees, shrink } from "../client";
 import { Alert, Dialog } from "../ui";
 
 export type Item = { id: string; sku: string | null; title: string; category: string; tags: string[]; price: number | null; product_url: string | null; image_url: string; status: string; featured_until: string | null };
-const KINDS = [["full", "Full outfit"], ["top", "Top"], ["bottom", "Bottom"]];
+const KINDS = Object.entries(KIND);
 
 export function Clothes({ items, total, max, page, pages, feature }: { items: Item[]; total: number; max: number; page: number; pages: number; feature: { days: number; price: number } }) {
   const router = useRouter(), [edit, setEdit] = useState<Item | "new" | null>(null), [csv, setCsv] = useState(false), [error, setError] = useState(""), [promo, setPromo] = useState<Item | null>(null);

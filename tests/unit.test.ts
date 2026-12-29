@@ -5,6 +5,8 @@ import { mixBrands, searchClothes } from "@/lib/closet";
 import { parseCsv } from "@/lib/csv";
 import { cleanPerson, fetchImage, isPublicIp } from "@/lib/images";
 import { safeNext } from "@/lib/next";
+import { judge, tryonPrompt, trimTo } from "@/lib/ai";
+import { outfit } from "@/lib/kinds";
 import { canSell, FEES, isLive, PAID, PLANS, profit, quotaStart } from "@/lib/plans";
 import { poseHint, type Point } from "@/lib/pose";
 import { DEFAULT_CHART, suggestSize } from "@/lib/size";
@@ -37,6 +39,27 @@ describe("plans", () => {
     expect(canSell({ billing: "active", wallet: 0 })).toBe(true); expect(canSell({ billing: "active", wallet: -19999 })).toBe(true);
     expect(canSell({ billing: "active", wallet: -20000 })).toBe(false); expect(canSell({ billing: "trial", wallet: -20000 })).toBe(true);
   });
+  it("tells the image model what to wear, what to keep and what went wrong last time", () => {
+    const top = tryonPrompt([{ category: "top", brief: "Pieces: kurta" }], { layered: true, fix: ["The colours did not match."] });
+    expect(top).toContain("Replace only the customer's upper-body clothing"); expect(top).toContain("Pieces: kurta"); expect(top).toContain("earlier step"); expect(top).toContain("- The colours did not match.");
+    const plain = tryonPrompt([{ category: "full" }]); expect(plain).toContain("complete outfit"); expect(plain).not.toContain("earlier attempt"); expect(plain).not.toContain("earlier step");
+    const look = tryonPrompt([{ category: "full" }, { category: "shoes", brief: "Pieces: gold heels" }, { category: "jewel" }]);
+    expect(look).toContain("the 3 product photos together"); expect(look).toContain("Product photo 2 (shoes): Put the shoes from this product photo"); expect(look).toContain("Pieces: gold heels"); expect(look).toContain("Product photo 3 (jewellery)");
+    expect(tryonPrompt([{ category: "shoes" }])).toContain("- All of the customer's clothing.");
+  });
+  it("lets one look hold one piece of each kind", () => {
+    const k = (...c: string[]) => outfit(c.map((category) => ({ category })))?.map((i) => i.category) ?? null;
+    expect(k("jewel", "shoes", "full")).toEqual(["full", "shoes", "jewel"]); expect(k("bottom", "top", "extra")).toEqual(["top", "bottom", "extra"]); expect(k("shoes")).toEqual(["shoes"]);
+    expect(k("full", "top")).toBeNull(); expect(k("shoes", "shoes")).toBeNull(); expect(k()).toBeNull();
+  });
+  it("retries a try-on only for serious faults, and never shows an unclothed one", () => {
+    const good = { same_person: true, wearing_the_product: true, colours_match: true, exactly_one_person: true, body_looks_natural: true, fully_clothed: true, same_framing: true, problems: [] };
+    expect(judge(null)).toMatchObject({ ok: true, unsafe: false }); expect(judge(good)).toMatchObject({ ok: true, score: 17, fix: [] });
+    expect(judge({ ...good, colours_match: false, same_framing: false })).toMatchObject({ ok: true, score: 15 }); // not worth paying for a second picture
+    const face = judge({ ...good, same_person: false, problems: ["Face looks like the model <b>"] }); expect(face.ok).toBe(false); expect(face.fix).toHaveLength(2); expect(face.fix[1]).not.toContain("<");
+    expect(judge({ ...good, fully_clothed: false })).toMatchObject({ ok: false, unsafe: true });
+  });
+  it("trims a result to the shape of the photo it came from", () => { expect(trimTo(768, 1024, 0.7)).toEqual({ width: 717, height: 1024 }); expect(trimTo(1024, 1024, 0.8)).toEqual({ width: 819, height: 1024 }); expect(trimTo(600, 1000, 0.75)).toEqual({ width: 600, height: 800 }); });
   it("resets house quotas each month", () => expect(quotaStart(b({ billing: "house" }), now).toISOString()).toBe("2026-12-01T00:00:00.000Z"));
 });
 
@@ -84,11 +107,12 @@ describe("safety", () => {
     for (const u of ["http://example.com/a.jpg", "https://127.0.0.1/a.jpg", "https://[::1]/a.jpg", "https://localhost/a.jpg", "https://2130706433/a.jpg", "https://a:b@example.com/a.jpg", "https://example.com:8443/a.jpg", "file:///etc/passwd"]) await expect(fetchImage(u), u).rejects.toThrow("image_url");
   });
   it("signs private links", () => {
-    const name = "abcdef0123456789-photo.jpg", q = new URL(signedUrl(name), "http://x").searchParams;
-    expect(checkSigned(name, q.get("e"), q.get("s"))).toBe(true);
-    expect(checkSigned("other0123456789-photo.jpg", q.get("e"), q.get("s"))).toBe(false);
-    expect(checkSigned(name, String(Number(q.get("e")) + 1), q.get("s"))).toBe(false);
-    expect(checkSigned(name, "1", q.get("s"))).toBe(false);
+    const name = "abcdef0123456789-photo.jpg", [exp, sig] = signedUrl(name).split("/").slice(-2);
+    expect(signedUrl(name)).not.toContain("?"); // some hosts drop it on picture addresses
+    expect(checkSigned(name, exp, sig)).toBe(true);
+    expect(checkSigned("other0123456789-photo.jpg", exp, sig)).toBe(false);
+    expect(checkSigned(name, String(Number(exp) + 1), sig)).toBe(false);
+    expect(checkSigned(name, "1", sig)).toBe(false);
   });
   it("refuses odd file names and outside redirects", () => {
     for (const n of ["../../.env", "a/b.jpg", "..jpg", "photo.jpg.exe"]) expect(isFileName(n)).toBe(false);

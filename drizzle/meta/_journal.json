@@ -43,6 +43,20 @@
       "when": 1798309017356,
       "tag": "0005_clicks_seen",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "5",
+      "when": 1798311147467,
+      "tag": "0006_brief",
+      "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "5",
+      "when": 1798312124095,
+      "tag": "0007_extras",
+      "breakpoints": true
     }
   ]
 }

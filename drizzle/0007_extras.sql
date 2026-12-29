@@ -1,0 +1,1 @@
+ALTER TABLE `tryons` ADD `extras` json;

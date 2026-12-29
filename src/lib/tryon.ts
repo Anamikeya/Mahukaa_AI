@@ -4,7 +4,7 @@ import { and, eq, gte, inArray, isNull, lt, ne, sql } from "drizzle-orm";
 import sharp from "sharp";
 import { db } from "@/db";
 import { brands, garments, photos, tryons, type Brand, type Garment, type Tryon } from "@/db/schema";
-import { BUSY, dress, provider, type Made } from "./ai";
+import { BUSY, briefGarment, dress, provider, type Made } from "./ai";
 import { newId, requireUser } from "./auth";
 import { HttpError } from "./http";
 import { isLive, planOf, quotaStart } from "./plans";
@@ -23,7 +23,7 @@ export async function usedToday(who: { userId?: number; guestId?: string }) {
   return Number(r.n);
 }
 
-type Start = { garment: Garment; userId?: number; guestId?: string; photoId?: number; baseId?: number; ip?: string } & ({ source: "wardrobe" | "widget" | "api"; person: Buffer } | { source: "edit"; make: () => Promise<Made> });
+type Start = { garment: Garment; extras?: Garment[]; userId?: number; guestId?: string; photoId?: number; baseId?: number; ip?: string } & ({ source: "wardrobe" | "widget" | "api"; person: Buffer } | { source: "edit"; make: () => Promise<Made> });
 
 /** Checks every limit, records the try-on, and makes the image after the response has been sent. */
 export async function startTryon(a: Start): Promise<Tryon> {
@@ -48,17 +48,27 @@ export async function startTryon(a: Start): Promise<Tryon> {
     if (await count(and(gte(tryons.createdAt, new Date(Date.now() - DAY)), ne(tryons.status, "failed"))) >= platformLimit()) {
       console.error("TRYON_DAILY_BUDGET reached"); throw new HttpError(503, BUSY, "busy");
     }
-    await tx.insert(tryons).values({ publicId, brandId: brand.id, garmentId: a.garment.id, source: a.source, userId: a.userId, guestId: a.guestId, photoId: a.photoId, baseId: a.baseId, ip: a.ip, demo: provider() === "mock" });
+    await tx.insert(tryons).values({ publicId, brandId: brand.id, garmentId: a.garment.id, source: a.source, userId: a.userId, guestId: a.guestId, photoId: a.photoId, baseId: a.baseId, ip: a.ip, extras: a.extras?.length ? a.extras.map((g) => g.id) : null, demo: provider() === "mock" });
     return (await tx.select().from(tryons).where(eq(tryons.publicId, publicId)))[0];
   });
   after(async () => {
     try {
-      const made = a.source === "edit" ? await a.make() : await dress(a.person, await read("garments", a.garment.image), a.garment.category);
+      const made = a.source === "edit" ? await a.make() : await wear([a.garment, ...(a.extras ?? [])], a.person, !!a.baseId);
       await finish(row, made);
     } catch (e) { console.error("tryon", e); await finish(row, { error: BUSY }); }
     void purge().catch((e) => console.error("purge", e));
   });
   return row;
+}
+
+/** Reads the product's description the first time it is tried on, then dresses the person in it. */
+async function wear(pieces: Garment[], person: Buffer, layered: boolean) {
+  return dress(person, await Promise.all(pieces.map(async (g) => {
+    const image = await read("garments", g.image);
+    let brief = g.brief;
+    if (!brief && provider() !== "mock" && (brief = await briefGarment(image, g.category))) await db.update(garments).set({ brief }).where(and(eq(garments.id, g.id), eq(garments.image, g.image)));
+    return { image, category: g.category, brief };
+  })), { layered });
 }
 
 async function finish(t: Tryon, made: { image: Buffer } | { error: string }) {
@@ -84,6 +94,7 @@ export async function wornIn(t: Tryon) {
   for (let at: Tryon | undefined = t, i = 0; at && i < 4; i++) {
     const [r] = await db.select({ g: garments, b: brands }).from(garments).innerJoin(brands, eq(brands.id, garments.brandId)).where(eq(garments.id, at.garmentId));
     if (r && !worn.some((w) => w.g.category === r.g.category)) worn.push(r);
+    if (at.extras?.length) for (const x of await db.select({ g: garments, b: brands }).from(garments).innerJoin(brands, eq(brands.id, garments.brandId)).where(inArray(garments.id, at.extras))) if (!worn.some((w) => w.g.category === x.g.category)) worn.push(x);
     if (!r || r.g.category === "full" || !at.baseId) break;
     [at] = await db.select().from(tryons).where(eq(tryons.id, at.baseId));
   }

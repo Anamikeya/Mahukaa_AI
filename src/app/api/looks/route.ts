@@ -1,4 +1,4 @@
-import { canBuy } from "@/lib/closet";
+import { canBuy, piece } from "@/lib/closet";
 import { outfit } from "@/lib/kinds";
 import { and, desc, eq, isNull, ne, inArray } from "drizzle-orm";
 import { z } from "zod";
@@ -20,12 +20,14 @@ export const GET = route(async () => {
   const mine = new Map((await db.select({ id: photos.id, publicId: photos.publicId }).from(photos).where(eq(photos.userId, u.id))).map((p) => [p.id, p.publicId]));
   const byId = new Map(rows.map((r) => [r.t.id, r])), extraIds = [...new Set(rows.flatMap((r) => r.t.extras ?? []))];
   const extra = new Map((extraIds.length ? await db.select().from(garments).where(inArray(garments.id, extraIds)) : []).map((g) => [g.id, g]));
+  // Only what is on sale right now gets a price and a Buy button.
+  const sale = new Map(rows.length ? (await publicClothes()).map((r) => [r.g.id, piece(r)]) : []);
   /** Everything worn in a look: its own piece, then what it was added to. A later piece replaces an earlier one of the same type. */
   const items = (r: (typeof rows)[number]) => {
-    const worn: { id: string; title: string; category: string; image: string }[] = [];
+    const worn: { id: string; title: string; category: string; image: string; price: number | null; buy: boolean }[] = [];
     for (let at: typeof r | undefined = r; at; at = at.t.baseId ? byId.get(at.t.baseId) : undefined) {
       const { g } = at;
-      for (const x of [g, ...(at.t.extras ?? []).map((id) => extra.get(id)).filter((e) => !!e)]) if (!worn.some((w) => w.category === x.category)) worn.push({ id: x.publicId, title: x.title, category: x.category, image: garmentUrl(x.image) });
+      for (const x of [g, ...(at.t.extras ?? []).map((id) => extra.get(id)).filter((e) => !!e)]) if (!worn.some((w) => w.category === x.category)) worn.push({ id: x.publicId, title: x.title, category: x.category, image: garmentUrl(x.image), price: sale.get(x.id)?.price ?? null, buy: !!sale.get(x.id)?.buy });
       if (g.category === "full") break;
     }
     return worn;

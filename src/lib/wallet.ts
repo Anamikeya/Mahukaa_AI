@@ -20,6 +20,7 @@ async function spend(brand: Brand, kind: "tryons" | "feature", rupees: number, n
 export const buyTryons = (brand: Brand) => spend(brand, "tryons", FEES.pack.price, `${FEES.pack.tryons} extra try-ons`, (tx) => tx.update(brands).set({ bonusTryons: sql`${brands.bonusTryons} + ${FEES.pack.tryons}` }).where(eq(brands.id, brand.id)));
 export async function feature(brand: Brand, g: Garment) {
   if (g.status !== "active") throw new HttpError(400, "Show this piece first, then feature it.");
+  if (brand.status !== "approved" || !brand.inWardrobe) throw new HttpError(400, "Shoppers cannot see your shop yet, so featuring would be wasted. Try again once your clothes show in the wardrobe.", "not_visible");
   const from = Math.max(Date.now(), g.featuredUntil?.getTime() ?? 0), until = new Date(from + FEES.feature.days * 86_400_000);
   await spend(brand, "feature", FEES.feature.price, `Featured: ${g.title.slice(0, 150)}`, (tx) => tx.update(garments).set({ featuredUntil: until }).where(and(eq(garments.id, g.id), eq(garments.brandId, brand.id))));
   return until;

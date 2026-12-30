@@ -117,7 +117,12 @@ describe("shopper wardrobe", () => {
     const fd = new FormData(); fd.set("title", "Handloom Kurta"); fd.set("category", "top"); fd.set("price", "899"); fd.set("photo", new File([new Uint8Array(await pic("#06a"))], "k.jpg", { type: "image/jpeg" }));
     const made = await seller.call("/api/brand/garments", { form: fd }); expect(made.status, JSON.stringify(made.body)).toBe(201);
     expect((await visitor.call(`/shop/${b.slug}`)).status).toBe(404); // not reviewed yet
+    // The seller is told why, on the piece itself, and cannot be charged to feature it.
+    const hidden = (await seller.call("/dashboard/clothes")).body as string; expect(hidden).toContain("Waiting for shop approval"); expect(hidden).toContain("Shoppers cannot see your clothes yet"); expect(hidden).not.toContain(">Feature<"); expect(hidden).not.toContain("waiting for your approval");
+    // The person who runs the site is told a shop is waiting.
+    await db.update(users).set({ isAdmin: true }).where(eq(users.id, b.ownerId)); expect((await seller.call("/dashboard/clothes")).body).toContain("waiting for your approval"); await db.update(users).set({ isAdmin: false }).where(eq(users.id, b.ownerId));
     await db.update(brands).set({ status: "approved" }).where(eq(brands.id, b.id));
+    const seen = (await seller.call("/dashboard/clothes")).body as string; expect(seen).toContain("In the wardrobe"); expect(seen).toContain(">Feature<");
     const shop = await visitor.call(`/shop/${b.slug}`); expect(shop.status).toBe(200); expect(shop.body).toContain("Handloom Kurta"); expect(shop.body).not.toContain("9876543210");
     const go = await visitor.call(`/go/${made.body.garment.id}`); expect(go.status).toBe(302);
     const to = new URL(go.headers.get("location")!); expect(to.origin + to.pathname).toBe("https://wa.me/919876543210"); expect(to.searchParams.get("text")).toContain("Handloom Kurta (₹899)");
@@ -132,6 +137,10 @@ describe("shopper wardrobe", () => {
     expect((await act({ action: "add", amount: 7 })).status).toBe(400);
     expect((await act({ action: "add", amount: 1000 })).body.mode).toBe("mock");
     expect((await act({ action: "tryons" })).status).toBe(200); expect(await wallet()).toMatchObject({ wallet: 100000 - 1000 - 49900, bonusTryons: 50 });
+    // Nobody pays to feature a piece that shoppers cannot see.
+    await db.update(brands).set({ status: "pending" }).where(eq(brands.id, b.id));
+    expect((await act({ action: "feature", garment: gidS })).body.error.code).toBe("not_visible"); expect((await wallet()).wallet).toBe(100000 - 1000 - 49900);
+    await db.update(brands).set({ status: "approved" }).where(eq(brands.id, b.id));
     expect((await act({ action: "feature", garment: gidS })).status).toBe(200);
     expect((await visitor.call("/api/closet")).body.pieces[0]).toMatchObject({ id: gidS, featured: true }); // paid spots come first
     expect((await stranger.call("/api/brand/wallet", { json: { action: "feature", garment: gidS } })).status).toBeGreaterThanOrEqual(400);

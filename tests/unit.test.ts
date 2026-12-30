@@ -7,7 +7,7 @@ import { cleanPerson, fetchImage, isPublicIp } from "@/lib/images";
 import { safeNext } from "@/lib/next";
 import { judge, tryonPrompt, trimTo } from "@/lib/ai";
 import { outfit } from "@/lib/kinds";
-import { canSell, FEES, isLive, PAID, PLANS, profit, quotaStart } from "@/lib/plans";
+import { canSell, creditProfit, CREDITS, FEES, isLive, nextMonth, PAID, PLANS, profit, quotaStart } from "@/lib/plans";
 import { poseHint, type Point } from "@/lib/pose";
 import { DEFAULT_CHART, suggestSize } from "@/lib/size";
 import { checkSigned, isFileName, signedUrl } from "@/lib/storage";
@@ -35,6 +35,12 @@ describe("plans", () => {
   });
   it("leaves at least 50% profit when every try-on is used", () => { for (const id of PAID) expect(profit(PLANS[id])).toBeGreaterThanOrEqual(0.5); });
   it("leaves at least 50% profit on extra try-ons", () => expect(profit({ price: FEES.pack.price, tryons: FEES.pack.tryons })).toBeGreaterThanOrEqual(0.5));
+  it("leaves about 17% profit on shoppers' try-ons, which cost less than sellers'", () => { for (const c of CREDITS) { expect(creditProfit(c)).toBeGreaterThanOrEqual(0.17); expect(creditProfit(c)).toBeLessThan(0.2); expect(c.price / c.tryons).toBeLessThan(FEES.pack.price / FEES.pack.tryons); } });
+  it("adds a paid month to the end of the same plan, and starts another plan now", () => {
+    const m = b({ billing: "month", periodEnd: at(5) });
+    expect(nextMonth(m, "starter", now)).toEqual({ periodStart: now, periodEnd: at(35) }); expect(nextMonth(m, "growth", now).periodEnd).toEqual(at(30));
+    expect(nextMonth(b({ billing: "month", periodEnd: at(-9) }), "starter", now).periodEnd).toEqual(at(30)); expect(isLive(b({ billing: "month", periodEnd: at(-1) }), now)).toBe(false);
+  });
   it("switches Buy off only when a paying seller's wallet is too far below zero", () => {
     expect(canSell({ billing: "active", wallet: 0 })).toBe(true); expect(canSell({ billing: "active", wallet: -19999 })).toBe(true);
     expect(canSell({ billing: "active", wallet: -20000 })).toBe(false); expect(canSell({ billing: "trial", wallet: -20000 })).toBe(true);

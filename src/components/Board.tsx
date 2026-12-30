@@ -55,7 +55,7 @@ export function Board({ mine, all, photo, busy, left, signedIn, onTry, onPhotos,
         {total > 0 && <p className="text-right text-sm text-muted">Together<br /><span className="display text-base font-semibold text-ink">{rupees(total)}</span></p>}
       </div>
       <button className="cta cta-main mt-3 w-full" disabled={!chosen.length || busy} onClick={() => onTry(chosen)}><Icon name="sparkle" size={20} />{busy ? "Dressing you…" : chosen.length > 1 ? `Try on all ${chosen.length} together` : "Try it on"}</button>
-      <p className="mt-2 text-center text-sm text-muted">{chosen.length > 1 ? "The whole look counts as one try-on." : "Pick more than one piece and they are worn together."}{signedIn && ` ${left} left today.`}</p>
+      <p className="mt-2 text-center text-sm text-muted">{chosen.length > 1 ? "The whole look counts as one try-on." : "Pick more than one piece and they are worn together."}{signedIn && ` ${left} left.`}</p>
     </>
   );
   return (

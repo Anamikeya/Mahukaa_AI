@@ -6,7 +6,7 @@ import { allowEdit, editLook } from "@/lib/ai";
 import { assertSameOrigin, body, clientIp, HttpError, ok, route, throttle } from "@/lib/http";
 import { AREAS, Design, PLAIN, Strokes } from "@/lib/layers";
 import { read } from "@/lib/storage";
-import { ownLook, publicTryon, shopperLimit, startTryon, usedToday } from "@/lib/tryon";
+import { holdMs, leftFor, noneLeft, ownLook, publicTryon, startTryon } from "@/lib/tryon";
 
 export const maxDuration = 180;
 type Ctx = { params: Promise<{ id: string }> };
@@ -34,12 +34,12 @@ export const POST = route(async (req: Request, ctx: Ctx) => {
   // A change to the whole picture can be edited further, so the next edit starts from it.
   const from = d.on ? (await editsOf(look.id)).find((e) => e.publicId === d.on) : look;
   if (!from?.result) throw new HttpError(404, "Not found", "not_found");
-  if ((await usedToday({ userId })) >= shopperLimit()) throw new HttpError(429, `You have used all ${shopperLimit()} try-ons for today. They refill tomorrow.`, "daily_limit");
+  if (!(await leftFor(userId)).left) throw noneLeft();
   if (!(await allowEdit(d.prompt))) throw new HttpError(422, "We cannot make that change. Try the background, colours, accessories or hair.", "edit_refused");
   const [garment] = await db.select().from(garments).where(eq(garments.id, look.garmentId));
   const picture = await read("private", from.result);
   const t = await startTryon({ garment, source: "edit", userId, photoId: look.photoId ?? undefined, baseId: look.id, ip: await clientIp(), make: () => editLook(picture, d.prompt, d.area, d.strokes) });
-  return ok({ look: publicTryon(t), left: Math.max(0, shopperLimit() - await usedToday({ userId })) }, 202);
+  return ok({ look: publicTryon(t), cancel_ms: holdMs(), ...await leftFor(userId) }, 202);
 });
 
 export const PUT = route(async (req: Request, ctx: Ctx) => {

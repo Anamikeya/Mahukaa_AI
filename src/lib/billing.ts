@@ -67,7 +67,7 @@ export async function syncSubscription(id: string) {
   await db.update(brands).set(set).where(eq(brands.id, brand.id));
   if (set.subscriptionId && brand.subscriptionId?.startsWith("sub_") && brand.subscriptionId !== set.subscriptionId) await cancelAt(brand.subscriptionId, false).catch((e) => console.error("could not cancel old subscription", brand.subscriptionId, e));
 }
-const cancelAt = (id: string, atPeriodEnd: boolean) => razorpay(`/subscriptions/${id}/cancel`, { method: "POST", body: { cancel_at_cycle_end: atPeriodEnd ? 1 : 0 } });
+export const cancelAt = (id: string, atPeriodEnd: boolean) => razorpay(`/subscriptions/${id}/cancel`, { method: "POST", body: { cancel_at_cycle_end: atPeriodEnd ? 1 : 0 } });
 export async function cancel(brand: Brand) {
   if (brand.billing !== "active" && brand.billing !== "past_due") throw new HttpError(400, "There is no active plan to cancel.");
   if (brand.subscriptionId?.startsWith("sub_")) await cancelAt(brand.subscriptionId, true);

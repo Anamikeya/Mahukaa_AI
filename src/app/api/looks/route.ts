@@ -9,7 +9,7 @@ import { requireUser } from "@/lib/auth";
 import { assertSameOrigin, body, clientIp, HttpError, ok, route, throttle } from "@/lib/http";
 import { siteUrl } from "@/lib/site";
 import { garmentUrl, read } from "@/lib/storage";
-import { publicClothes, publicTryon, shopperLimit, startTryon, usedToday } from "@/lib/tryon";
+import { leftFor, publicClothes, holdMs, publicTryon, startTryon } from "@/lib/tryon";
 
 export const maxDuration = 180;
 
@@ -30,10 +30,10 @@ export const GET = route(async () => {
     }
     return worn;
   };
-  return ok({ looks: rows.map((r) => ({ ...publicTryon(r.t), saved: r.t.saved, edited: !!r.t.layers?.layers.length, share: r.t.shareId && `${siteUrl()}/s/${r.t.shareId}`, title: r.g.title, brand: r.b.name, garment: r.g.publicId, buy: canBuy(r.g, r.b) && r.g.status === "active", photo: (r.t.photoId && mine.get(r.t.photoId)) || null, items: items(r) })), left: Math.max(0, shopperLimit() - await usedToday({ userId: u.id })) });
+  return ok({ looks: rows.map((r) => ({ ...publicTryon(r.t), saved: r.t.saved, edited: !!r.t.layers?.layers.length, share: r.t.shareId && `${siteUrl()}/s/${r.t.shareId}`, title: r.g.title, brand: r.b.name, garment: r.g.publicId, buy: canBuy(r.g, r.b) && r.g.status === "active", photo: (r.t.photoId && mine.get(r.t.photoId)) || null, items: items(r) })), ...await leftFor(u.id) });
 });
 
-const Start = z.object({ garment: z.string().max(32).optional(), garments: z.array(z.string().max(32)).min(1).max(5).optional(), photo: z.string().max(32).optional(), look: z.string().max(32).optional() }).refine((d) => !d.photo !== !d.look, "Choose a photo first.").refine((d) => !d.garment !== !d.garments, "Choose what to try on.");
+const Start = z.object({ garment: z.string().max(32).optional(), garments: z.array(z.string().max(32)).min(1).max(5).optional(), photo: z.string().max(32).optional(), look: z.string().max(32).optional(), credit: z.boolean().optional() }).refine((d) => !d.photo !== !d.look, "Choose a photo first.").refine((d) => !d.garment !== !d.garments, "Choose what to try on.");
 /** Tries clothes on a saved photo, or on top of an earlier look to mix pieces. */
 export const POST = route(async (req: Request) => {
   assertSameOrigin(req);
@@ -57,7 +57,7 @@ export const POST = route(async (req: Request) => {
   // Anything tried on goes into the shopper's own wardrobe, where they can remove it again.
   const keep = () => Promise.all(worn.map((g) => db.insert(likes).values({ userId: u.id, garmentId: g.id }).onDuplicateKeyUpdate({ set: { garmentId: g.id } })));
   if (same) { await keep(); return ok({ look: publicTryon(same), reused: true }); }
-  const t = await startTryon({ garment, extras, person: await read("private", file), source: "wardrobe", userId: u.id, photoId: photo?.id ?? base?.photoId ?? undefined, baseId: base?.id, ip: await clientIp() });
+  const t = await startTryon({ credit: d.credit, garment, extras, person: await read("private", file), source: "wardrobe", userId: u.id, photoId: photo?.id ?? base?.photoId ?? undefined, baseId: base?.id, ip: await clientIp() });
   await keep();
-  return ok({ look: publicTryon(t), left: Math.max(0, shopperLimit() - await usedToday({ userId: u.id })) }, 202);
+  return ok({ look: publicTryon(t), cancel_ms: holdMs(), ...await leftFor(u.id) }, 202);
 });

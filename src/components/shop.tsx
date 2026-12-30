@@ -89,7 +89,7 @@ export function Home({ name, pieces, looks, liked, likes, onKeep, start, photo, 
         <div className="min-w-0"><p className="text-sm text-muted">{hello}</p><h1 className="truncate text-2xl font-bold lg:text-4xl">{name ?? "to your wardrobe"}</h1></div>
         <button onClick={onPhotos} aria-label="Your photos" className="round !h-12 !w-12 overflow-hidden border-2 border-white">{photo ? <Pic src={photo} className="h-full w-full" /> : <Icon name="person" />}</button>
       </header>
-      <p className="mb-7 inline-flex items-center gap-2 rounded-full border border-brand/10 bg-white/70 px-4 py-2.5 text-sm font-medium"><Icon name="sparkle" size={18} className="text-brand" />{!signedIn ? "One photo is all you need" : photo ? `${left} try-ons left today` : "Add your photo to begin"}</p>
+      <p className="mb-7 inline-flex items-center gap-2 rounded-full border border-brand/10 bg-white/70 px-4 py-2.5 text-sm font-medium"><Icon name="sparkle" size={18} className="text-brand" />{!signedIn ? "One photo is all you need" : photo ? (left ? `${left} try-ons left` : <Link href="/credits" className="link">Get more try-ons</Link>) : "Add your photo to begin"}</p>
       <div className="grid gap-8 lg:grid-cols-[minmax(0,25rem)_minmax(0,1fr)] lg:gap-10">
         {pieces.length > 0 && <Row title="Keep or bin" more={<TextButton onClick={() => setAt(at + 7)}>Shuffle</TextButton>}>
           <Deck pieces={pieces} at={at} likes={likes} onKeep={onKeep} onOpen={(p) => go("piece", p.id)} onTry={onTry} />
@@ -213,14 +213,14 @@ export function Looks({ looks, go, onHeart, onAdd }: { looks: SavedLook[]; go: G
   );
 }
 
-export function LookView({ look, before, fresh, waiting, go, onBack, onHeart, onAdd, onGone, onLink }: { look: SavedLook | null; before: string | null; fresh: boolean; waiting: Piece | null; go: Go; onBack: () => void; onHeart: (l: SavedLook) => void; onAdd: (l: SavedLook) => void; onGone: (l: SavedLook) => void; onLink: (l: SavedLook, url: string | null) => void }) {
+export function LookView({ look, before, fresh, waiting, cancel, go, onBack, onHeart, onAdd, onGone, onLink }: { look: SavedLook | null; before: string | null; fresh: boolean; waiting: Piece | null; cancel: React.ReactNode; go: Go; onBack: () => void; onHeart: (l: SavedLook) => void; onAdd: (l: SavedLook) => void; onGone: (l: SavedLook) => void; onLink: (l: SavedLook, url: string | null) => void }) {
   const [error, setError] = useState(""), [sharing, setSharing] = useState(false);
   const run = (f: () => Promise<void>) => () => { setError(""); f().catch((e) => setError(message(e))); };
   if (!look) return waiting && (
     <>
       <Bar title="Your new look" onBack={onBack} />
-      <div className="sheen relative mx-auto max-w-md overflow-hidden rounded-[2rem] bg-blush shadow-lift"><Pic src={before ?? waiting.image} className="aspect-[3/4] w-full" /><div className="absolute inset-x-0 top-5 z-10 flex justify-center"><p role="status" className="glass flex items-center gap-2 px-4 py-2 text-sm font-medium"><Icon name="sparkle" size={18} />Dressing you…</p></div></div>
-      <div className="mx-auto mt-6 flex max-w-md items-center gap-4"><Pic src={waiting.image} className="h-16 w-16 rounded-full border-2 border-brand" /><div className="min-w-0"><p className="display truncate font-semibold">{waiting.title}</p><p className="text-sm text-muted">About 15 seconds. You can keep browsing.</p></div></div>
+      <div className="sheen relative mx-auto max-w-md overflow-hidden rounded-[2rem] bg-blush shadow-lift"><Pic src={before ?? waiting.image} className="aspect-[3/4] w-full" /><div className="absolute inset-x-0 top-5 z-10 flex justify-center"><p role="status" className="glass flex items-center gap-2 px-4 py-2 text-sm font-medium"><Icon name="sparkle" size={18} />Dressing you…</p></div><div className="absolute inset-x-0 bottom-5 z-10 flex justify-center">{cancel}</div></div>
+      <div className="mx-auto mt-6 flex max-w-md items-center gap-4"><Pic src={waiting.image} className="h-16 w-16 rounded-full border-2 border-brand" /><div className="min-w-0"><p className="display truncate font-semibold">{waiting.title}</p><p className="text-sm text-muted">About 20 seconds. You can keep browsing.</p></div></div>
     </>
   );
   return (
@@ -255,7 +255,7 @@ export function Profile({ name, photo, photos, sized, onPhotos, onSize, onSignUp
       <Title>Profile</Title>
       <div className="flex items-center gap-4"><button onClick={onPhotos} aria-label="Change your photo" className="relative"><span className="display grid h-16 w-16 place-items-center overflow-hidden rounded-full border-2 border-white bg-blush text-2xl font-bold text-brand shadow-lift">{photo ? <Pic src={photo} className="h-full w-full" /> : name[0]?.toUpperCase()}</span><span className="absolute -bottom-0.5 -right-0.5 grid h-6 w-6 place-items-center rounded-full border-2 border-white bg-brand text-white"><Icon name="edit" size={11} /></span></button><p className="display text-lg font-semibold">{name}</p></div>
       <h2 className={`${over} !font-sans`}>For you</h2><div className="grid gap-3"><button className={line} onClick={onPhotos}>{inside("scan", "Your photos", photos ? String(photos) : "Add one")}</button><button className={line} onClick={onSize}>{inside("hanger", "Your measurements", sized ? undefined : "Add")}</button></div>
-      <h2 className={`${over} !font-sans`}>General</h2><div className="grid gap-3"><Link className={line} href="/account">{inside("person", "Account")}</Link><Link className={line} href="/privacy">{inside("lock", "Data and privacy")}</Link></div>
+      <h2 className={`${over} !font-sans`}>General</h2><div className="grid gap-3"><Link className={line} href="/credits">{inside("sparkle", "Get more try-ons")}</Link><Link className={line} href="/account">{inside("person", "Account")}</Link><Link className={line} href="/privacy">{inside("lock", "Data and privacy")}</Link></div>
       <Alert>{error}</Alert>
       <button className="mx-auto mt-6 block min-h-11 px-6 text-sm font-medium text-[#b3261e] hover:underline" onClick={async () => { try { await api("/api/auth/logout", { method: "POST" }); location.replace("/"); } catch (e) { setError(message(e)); } }}>Log out</button>
     </div>

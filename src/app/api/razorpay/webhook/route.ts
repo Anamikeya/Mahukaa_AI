@@ -8,7 +8,7 @@ export const POST = route(async (req: Request) => {
   const message = JSON.parse(raw), payload = message?.payload;
   console.log("razorpay event", String(message?.event).slice(0, 60)); // so it is easy to see that messages arrive
   const id = payload?.subscription?.entity?.id, order = payload?.order?.entity?.id ?? payload?.payment?.entity?.order_id;
-  if (typeof order === "string" && typeof id !== "string") await syncOrder(order); // money added to a wallet
+  if (typeof order === "string" && typeof id !== "string") await syncOrder(order); // wallet money, one month of a plan, or a shopper's try-ons
   if (typeof id === "string") await syncSubscription(id); // an error here answers 5xx, so Razorpay sends it again
   return ok({ ok: true });
 });

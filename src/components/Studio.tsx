@@ -1,10 +1,11 @@
 "use client";
+import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { PLAIN, type Area, type Design, type Layer, type Stroke } from "@/lib/layers";
 import { api, follow, message, type Look } from "./client";
 import { saveFile } from "./look";
 import { Bar, Pic, type SavedLook } from "./shop";
-import { Alert, Icon } from "./ui";
+import { Alert, CancelTry, holdFor, Icon, type Hold } from "./ui";
 import { partMask } from "./vision";
 
 const WHERE: [Area, string][] = [["background", "Background"], ["clothes", "Clothes"], ["hair", "Hair"], ["brush", "Paint an area"], ["all", "Whole picture"]];
@@ -31,7 +32,7 @@ export function Studio({ look, left, onLeft, onBack }: { look: SavedLook; left: 
   const view = useRef<HTMLCanvasElement>(null), over = useRef<HTMLCanvasElement>(null), alive = useRef(true), drag = useRef<{ x: number; y: number } | null>(null), stroke = useRef<Stroke | null>(null);
   const [design, setDesign] = useState<Design | null>(null), [past, setPast] = useState<Design[]>([]), [urls, setUrls] = useState<Record<string, string>>({}), [pics, setPics] = useState<Record<string, HTMLImageElement>>({}), [masks, setMasks] = useState<Record<string, HTMLCanvasElement>>({});
   const [area, setArea] = useState<Area>("background"), [words, setWords] = useState(""), [marks, setMarks] = useState<Stroke[]>([]), [size, setSize] = useState(45), [pick, setPick] = useState("");
-  const [busy, setBusy] = useState(""), [error, setError] = useState(""), [plain, setPlain] = useState(false), [saved, setSaved] = useState(true);
+  const [hold, setHold] = useState<Hold | null>(null), [busy, setBusy] = useState(""), [error, setError] = useState(""), [plain, setPlain] = useState(false), [saved, setSaved] = useState(true);
   const base = pics.base, layers = useMemo(() => design?.layers ?? [], [design]), tune = design?.tune ?? PLAIN.tune, chosen = layers.find((l) => l.id === pick);
 
   useEffect(() => {
@@ -99,11 +100,11 @@ export function Studio({ look, left, onLeft, onBack }: { look: SavedLook; left: 
     try {
       // Each change starts from the one before it, so a new pose keeps the new background.
       const top = design.layers.findLast((l) => l.kind === "ai" && l.on), strokes = area === "brush" ? marks : undefined;
-      const r = await api<{ look: Look; left: number }>(`/api/looks/${look.id}/edits`, { json: { prompt, area, strokes, on: top?.kind === "ai" ? top.edit : undefined } });
-      onLeft(r.left);
+      const r = await api<{ look: Look; left: number; cancel_ms: number }>(`/api/looks/${look.id}/edits`, { json: { prompt, area, strokes, on: top?.kind === "ai" ? top.edit : undefined } });
+      onLeft(r.left); setHold(holdFor(`/api/looks/${r.look.id}`, r.cancel_ms));
       const e = r.look.status === "processing" ? await follow(async () => (await api<{ look: Look }>(`/api/looks/${r.look.id}`)).look, () => alive.current) : r.look;
       if (!e) return;
-      if (e.status === "failed" || !e.image_url) { setError(e.error ?? "Something went wrong. Please try again."); setBusy(""); return; }
+      if (e.status === "failed" || !e.image_url) { onLeft(r.left + 1); setError(e.error ?? "Something went wrong. Please try again."); setBusy(""); return; }
       const img = await picture(e.image_url), id = newKey();
       setUrls((u) => ({ ...u, [e.id]: e.image_url! })); setPics((p) => ({ ...p, [e.id]: img }));
       change((d) => ({ ...d, layers: [...d.layers, { kind: "ai", id, edit: e.id, name: prompt, area, strokes, on: true, opacity: 1 }] }));
@@ -144,6 +145,7 @@ export function Studio({ look, left, onLeft, onBack }: { look: SavedLook; left: 
             {!base && !error && <p className="grid aspect-[3/4] w-72 place-content-center text-muted">Opening your look…</p>}
             <canvas ref={view} aria-label="Your look with its layers" role="img" className={`block max-h-[72dvh] max-w-full ${base ? "" : "hidden"}`} style={plain ? undefined : { filter: `brightness(${tune.light}%) contrast(${tune.contrast}%) saturate(${tune.colour}%)` }} />
             <canvas ref={over} className={`absolute inset-0 h-full w-full opacity-50 ${painting || chosen?.kind === "text" ? "touch-none" : ""} ${painting ? "cursor-crosshair" : chosen?.kind === "text" ? "cursor-move" : ""}`} onPointerDown={down} onPointerMove={glide} onPointerUp={up} onPointerCancel={up} onContextMenu={(e) => e.preventDefault()} />
+            {busy && <div className="absolute inset-x-0 bottom-4 z-10 flex justify-center"><CancelTry hold={hold} onError={setError} /></div>}
             {(busy || waiting) && <p role="status" className="glass absolute inset-x-6 top-4 z-10 truncate px-4 py-2 text-center text-sm font-medium">{busy ? `Making: ${busy}` : "Cutting out the layer…"}</p>}
           </div>
           <p className="mt-3 text-center text-sm text-muted">{painting ? "Paint over the part to change." : chosen?.kind === "text" ? "Drag your words into place." : "Press and hold the picture to see it without edits."}</p>
@@ -157,7 +159,7 @@ export function Studio({ look, left, onLeft, onBack }: { look: SavedLook; left: 
             {area === "brush" && <div className="mt-3 flex items-center gap-3 text-sm"><label className="flex flex-1 items-center gap-3">Brush<input type="range" min={12} max={140} value={size} onChange={(e) => setSize(Number(e.target.value))} className={slider} /></label><button className="link min-h-11 disabled:opacity-40" disabled={!marks.length} onClick={() => setMarks([])}>Clear</button></div>}
             <form className="mt-3 flex gap-2" onSubmit={(e) => { e.preventDefault(); void make(words); }}><input value={words} onChange={(e) => setWords(e.target.value)} maxLength={200} aria-label="Describe the change" placeholder="Describe the change" className="min-h-12 w-full min-w-0 rounded-full bg-cream px-5 placeholder:text-muted" /><button className="round !h-12 !w-12 !bg-brand !text-white disabled:opacity-50" disabled={!!busy || !words.trim() || left < 1} aria-label="Make this change"><Icon name="sparkle" size={20} /></button></form>
             <div className="mt-3 flex flex-wrap gap-2">{IDEAS[area].map((t) => <button key={t} disabled={!!busy} onClick={() => setWords(t)} className="min-h-10 rounded-full bg-blush/60 px-4 text-sm text-brand-dark hover:bg-blush disabled:opacity-50">{t}</button>)}</div>
-            <p className="mt-3 text-sm text-muted">{left ? `Each change uses one of your ${left} try-ons left today.` : "You have used today’s try-ons. They refill tomorrow."}{area === "clothes" && " The store may not sell the changed version."}</p>
+            <p className="mt-3 text-sm text-muted">{left ? `Each change uses one of your ${left} try-ons.` : <>You have used today’s free try-ons. <Link href="/credits" className="link">Get more</Link> or come back tomorrow.</>}{area === "clothes" && " The store may not sell the changed version."}</p>
           </section>
 
           <section className="card !rounded-[2rem] p-5"><div className="flex items-baseline justify-between"><h2 className="text-xl">Layers</h2><span className="text-sm text-muted" role="status">{saved ? "Saved" : "Saving…"}</span></div>

@@ -1,17 +1,18 @@
 "use client";
 import { Board } from "./Board";
 import dynamic from "next/dynamic";
+import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import type { Measurements } from "@/db/schema";
 import type { Piece } from "@/lib/closet";
 import { AuthForm } from "./AuthForm";
 import { Camera, canFilm } from "./Camera";
-import { api, follow, message, PHOTO_TYPES, rupees, shrink, type Look } from "./client";
+import { api, ApiError, follow, message, PHOTO_TYPES, rupees, shrink, type Look } from "./client";
 import type { Rect } from "./Scene";
 import { Closet, Home, Looks, LookView, Pic, PieceView, Profile, SizeForm, Title, type SavedLook, type View } from "./shop";
 import { Stylist, type Msg } from "./Stylist";
-import { Alert, Dialog, Icon, Logo } from "./ui";
+import { Alert, CancelTry, Dialog, holdFor, Icon, Logo, type Hold } from "./ui";
 
 const Studio = dynamic(() => import("./Studio").then((m) => m.Studio), { ssr: false });
 const Scene = dynamic(() => import("./Scene"), { ssr: false, loading: () => <p className="grid h-full place-content-center text-white/80">Opening your wardrobe…</p> });
@@ -32,7 +33,7 @@ export function Wardrobe({ user, pieces: first, brands, brand: firstBrand, total
   const params = useSearchParams(), piece = params.get("piece") ?? "", asked = params.get("view") as View | null, view: View = asked && VIEWS.includes(asked) ? asked : piece ? "piece" : "home";
   const me = user;
   const [pieces, setPieces] = useState(first), [total, setTotal] = useState(firstTotal), [index, setIndex] = useState(() => Math.max(0, first.findIndex((p) => p.id === piece)));
-  const [photos, setPhotos] = useState<Photo[]>([]), [photo, setPhoto] = useState<Photo | null>(null), [looks, setLooks] = useState<SavedLook[]>([]), [left, setLeft] = useState(limit);
+  const [photos, setPhotos] = useState<Photo[]>([]), [photo, setPhoto] = useState<Photo | null>(null), [looks, setLooks] = useState<SavedLook[]>([]), [left, setLeft] = useState(limit), [credits, setCredits] = useState(0), [hold, setHold] = useState<Hold | null>(null);
   const [base, setBase] = useState<SavedLook | null>(null), [done, setDone] = useState<SavedLook | null>(null), [busy, setBusy] = useState<Piece | null>(null);
   const [panel, setPanel] = useState<Panel>(add && user ? "photos" : ""), [error, setError] = useState(""), [uploading, setUploading] = useState(false), [filming, setFilming] = useState(false);
   const [brand, setBrand] = useState(firstBrand), [kind, setKind] = useState(""), [ask, setAsk] = useState(""), [reply, setReply] = useState(""), [searching, setSearching] = useState(false);
@@ -46,8 +47,8 @@ export function Wardrobe({ user, pieces: first, brands, brand: firstBrand, total
 
   useEffect(() => { alive.current = true; const t = setTimeout(() => setOpen(true), 700); return () => { alive.current = false; clearTimeout(t); }; }, []);
   const load = useCallback(async () => {
-    const [p, l, k] = await Promise.all([api<{ photos: Photo[] }>("/api/photos"), api<{ looks: SavedLook[]; left: number }>("/api/looks"), api<{ ids: string[]; pieces: Piece[] }>("/api/likes")]);
-    setLikes(new Set(k.ids)); setMine(k.pieces); setPhotos(p.photos); setPhoto((c) => p.photos.find((x) => x.id === c?.id) ?? p.photos[0] ?? null); setLooks(l.looks); setLeft(l.left);
+    const [p, l, k] = await Promise.all([api<{ photos: Photo[] }>("/api/photos"), api<{ looks: SavedLook[]; left: number; credits: number }>("/api/looks"), api<{ ids: string[]; pieces: Piece[] }>("/api/likes")]);
+    setLikes(new Set(k.ids)); setMine(k.pieces); setPhotos(p.photos); setPhoto((c) => p.photos.find((x) => x.id === c?.id) ?? p.photos[0] ?? null); setLooks(l.looks); setLeft(l.left); setCredits(l.credits);
     return l.looks;
   }, []);
   // eslint-disable-next-line react-hooks/set-state-in-effect -- loads the signed-in person's photos once
@@ -64,15 +65,18 @@ export function Wardrobe({ user, pieces: first, brands, brand: firstBrand, total
   }
   const clear = () => { setAsk(""); void find("", brand, kind); };
 
-  const start = useCallback(async (what: Piece | Piece[], on: Photo | null, over: SavedLook | null) => {
+  const start = useCallback(async (what: Piece | Piece[], on: Photo | null, over: SavedLook | null, bought: number) => {
     const all = [what].flat(), p = all[0];
     setBusy(p); setDone(null); setError("");
     // At the mirror the look appears in the mirror. Everywhere else it gets its own screen.
     const here = new URLSearchParams(window.location.search).get("view"), fresh = here !== "mirror";
     if (fresh) go("look", "new");
     try {
-      const r = await api<{ look: Look; left?: number }>("/api/looks", { json: { ...(all.length > 1 ? { garments: all.map((x) => x.id) } : { garment: p.id }), ...(over ? { look: over.id } : { photo: on!.id }) } });
-      if (r.left !== undefined) setLeft(r.left);
+      const ask = (credit?: true) => api<{ look: Look; left?: number; credits?: number; cancel_ms?: number }>("/api/looks", { json: { ...(all.length > 1 ? { garments: all.map((x) => x.id) } : { garment: p.id }), ...(over ? { look: over.id } : { photo: on!.id }), credit } });
+      // Never spend a bought try-on in place of a free one without asking.
+      const r = await ask().catch((e) => { if (e instanceof ApiError && e.code === "quota_used" && bought && confirm(`This brand has no free try-ons left this month. Use 1 of the ${bought} you bought?`)) return ask(true); throw e; });
+      if (r.left !== undefined) { setLeft(r.left); setCredits(r.credits ?? 0); }
+      setHold(holdFor(`/api/looks/${r.look.id}`, r.cancel_ms));
       const l = r.look.status === "processing" ? await follow(async () => (await api<{ look: Look }>(`/api/looks/${r.look.id}`)).look, () => alive.current) : r.look;
       if (!l) return;
       if (l.status === "failed") throw Object.assign(new Error(), { shown: l.error });
@@ -80,15 +84,15 @@ export function Wardrobe({ user, pieces: first, brands, brand: firstBrand, total
       if (look) setDone(look);
       setBase(null);
     } catch (e) { setError((e as { shown?: string }).shown ?? message(e)); load().catch(() => {}); if (fresh && new URLSearchParams(window.location.search).get("look") === "new") window.history.back(); }
-    setBusy(null);
+    setBusy(null); setHold(null);
   }, [load]);
   const tryOn = useCallback((p: Piece | Piece[]) => {
     // A whole styled look always starts from the shopper's photo, never on top of an earlier look.
     const over = Array.isArray(p) ? null : base;
     if (busy) { go("look", "new"); return; }
     if (!me || (!photo && !over)) { waiting.current = p; setPanel(me ? "photos" : "auth"); return; }
-    void start(p, photo, over);
-  }, [busy, me, photo, base, start]);
+    void start(p, photo, over, credits);
+  }, [busy, me, photo, base, start, credits]);
 
   async function upload(file?: File) {
     if (!file) return;
@@ -99,7 +103,7 @@ export function Wardrobe({ user, pieces: first, brands, brand: firstBrand, total
       setPhotos((c) => [p, ...c]); setPhoto(p); setBase(null); setDone(null);
       if (!p.tips.length || waiting.current) setPanel("");
       const w = waiting.current; waiting.current = null;
-      if (w) void start(w, p, null);
+      if (w) void start(w, p, null, credits);
     } catch (e) { setError(message(e)); }
     setUploading(false);
   }
@@ -166,7 +170,7 @@ export function Wardrobe({ user, pieces: first, brands, brand: firstBrand, total
         <div className="px-3 pb-8 pt-3"><Logo /></div>
         <nav aria-label="Main" className="grid gap-1">{[...tabs, ["style", "swap", "Style a look"] as const, ["stylist", "sparkle", "Stylist"] as const].map(([v, icon, text]) => <button key={v} onClick={() => go(v)} aria-current={tab === v ? "page" : undefined} className={`flex min-h-12 items-center gap-3 rounded-2xl px-4 text-left font-medium ${tab === v ? "bg-brand/8 text-brand" : "text-muted hover:text-brand"}`}><Icon name={icon} />{text}</button>)}</nav>
         <div className="mt-auto rounded-3xl bg-blush/60 p-5">
-          {me ? <><p className="display text-3xl font-semibold text-brand">{left}</p><p className="text-sm">of {limit} try-ons left today</p></> : <><p className="mb-3 text-sm">Add one photo and see any outfit on you.</p><button className="btn w-full" onClick={() => setPanel("auth")}>Sign up</button></>}
+          {me ? <><p className="display text-3xl font-semibold text-brand">{left}</p><p className="text-sm">try-ons left{credits ? `, ${credits} of them bought` : " today"}</p><Link href="/credits" className="link mt-2 inline-block text-sm">Get more</Link></> : <><p className="mb-3 text-sm">Add one photo and see any outfit on you.</p><button className="btn w-full" onClick={() => setPanel("auth")}>Sign up</button></>}
         </div>
       </aside>
 
@@ -179,7 +183,7 @@ export function Wardrobe({ user, pieces: first, brands, brand: firstBrand, total
         {at === "closet" && <Closet pieces={pieces} total={total} likes={likes} onLike={like} mine={mine} looks={looks} onEmpty={() => void emptyWardrobe()} ask={ask} setAsk={setAsk} kind={kind} setKind={(k) => refind(brand, k)} brand={brand} setBrand={(b) => refind(b, kind)} brands={brands} reply={reply} searching={searching} onSearch={() => (ask.trim() ? void find(ask.trim(), brand, kind) : clear())} onStylist={() => (ask.trim() ? void say(ask.trim()) : go("stylist"))} onClear={clear} onTry={tryOn} go={go} />}
         {at === "piece" && shown && <PieceView key={shown.id} p={shown} liked={likes.has(shown.id)} onLike={like} more={first.filter((p) => p.category === shown.category && p.id !== shown.id).slice(0, 12)} busy={!!busy} adding={!!base} sized={sized} mirror={three && pieces.some((p) => p.id === shown.id)} go={go} onBack={back("closet")} onTry={tryOn} onSize={openSize} />}
         {at === "looks" && <Looks looks={looks} go={go} onHeart={heart} onAdd={addPiece} />}
-        {at === "look" && <LookView key={look?.id ?? "new"} look={look} before={(look ? photos.find((p) => p.id === look.photo)?.url : before) ?? null} fresh={lookId === "new"} waiting={busy} go={go} onBack={back("looks")} onHeart={heart} onAdd={addPiece} onGone={gone} onLink={linked} />}
+        {at === "look" && <LookView key={look?.id ?? "new"} look={look} before={(look ? photos.find((p) => p.id === look.photo)?.url : before) ?? null} fresh={lookId === "new"} waiting={busy} cancel={<CancelTry hold={hold} onError={setError} className="btn btn-quiet !bg-white" />} go={go} onBack={back("looks")} onHeart={heart} onAdd={addPiece} onGone={gone} onLink={linked} />}
         {at === "stylist" && <Stylist chat={chat} busy={thinking} error={chatError} likes={likes} onSay={(q) => void say(q)} onNew={() => { setChat([]); setChatError(""); }} onLike={like} onTry={tryOn} go={go} onBack={back("home")} />}
         {at === "style" && <Board mine={mine} all={[...known.values()]} photo={photo?.url ?? null} busy={!!busy} left={left} signedIn={!!me} onTry={tryOn} onPhotos={openPhotos} onBack={back("closet")} onBrowse={() => go("closet")} />}
         {at === "studio" && look && <Studio key={look.id} look={look} left={left} onLeft={setLeft} onBack={() => { void load().catch(() => {}); back("looks")(); }} />}
@@ -190,7 +194,7 @@ export function Wardrobe({ user, pieces: first, brands, brand: firstBrand, total
           <div className="relative min-h-0 flex-1 overflow-hidden rounded-[2rem] bg-[#2b0b0e] shadow-lift">
             <Scene pieces={pieces} index={index} onIndex={setIndex} onTry={tryOn} open={open} before={before} after={done?.image_url ?? null} busy={!!busy} calm={calm} onMirror={onMirror} />
             {mirror && <div className="pointer-events-none absolute grid content-end justify-items-center gap-2 pb-4 text-center" style={{ left: mirror.x, top: mirror.y, width: mirror.w, height: mirror.h }}>
-              {busy ? <p role="status" className="glass flex items-center gap-2 px-4 py-2 text-sm font-medium"><Icon name="sparkle" size={18} />Dressing you…</p> : done ? <button className="btn rise pointer-events-auto !px-4" onClick={() => go("look", done.id)}>Open this look</button> : !before && <button className="btn rise pointer-events-auto !px-4" onClick={openPhotos}>Add your photo</button>}
+              {busy ? <><CancelTry hold={hold} onError={setError} className="btn btn-quiet pointer-events-auto !px-4" /><p role="status" className="glass flex items-center gap-2 px-4 py-2 text-sm font-medium"><Icon name="sparkle" size={18} />Dressing you…</p></> : done ? <button className="btn rise pointer-events-auto !px-4" onClick={() => go("look", done.id)}>Open this look</button> : !before && <button className="btn rise pointer-events-auto !px-4" onClick={openPhotos}>Add your photo</button>}
             </div>}
           </div>
           {now ? <section aria-label="Selected piece" className="card mt-3 flex shrink-0 items-center gap-3 !rounded-[2rem] p-3 lg:mt-5 lg:p-4">
@@ -203,7 +207,7 @@ export function Wardrobe({ user, pieces: first, brands, brand: firstBrand, total
       </main>
 
       {at !== "look" && at !== "studio" && at !== "mirror" && (busy || (done && !looks.find((l) => l.id === done.id)?.saved && lookId !== done.id)) && <div className="pointer-events-none fixed inset-x-0 bottom-28 z-20 flex justify-center px-4 lg:bottom-8 lg:left-62">
-        <div className="rise pointer-events-auto flex items-center gap-1 rounded-full bg-night py-1 pl-2 pr-1 text-sm text-white shadow-xl"><button className="flex min-h-11 items-center gap-3 px-3 font-medium" onClick={() => go("look", busy ? "new" : done!.id)}><Icon name="sparkle" size={18} />{busy ? "Dressing you…" : "Your look is ready. Open it"}</button>{!busy && <button className="grid h-11 w-11 place-items-center rounded-full text-xl hover:bg-white/10" aria-label="Dismiss" onClick={() => setDone(null)}>×</button>}</div>
+        <div className="rise pointer-events-auto flex items-center gap-1 rounded-full bg-night py-1 pl-2 pr-1 text-sm text-white shadow-xl"><button className="flex min-h-11 items-center gap-3 px-3 font-medium" onClick={() => go("look", busy ? "new" : done!.id)}><Icon name="sparkle" size={18} />{busy ? "Dressing you…" : "Your look is ready. Open it"}</button>{busy && <CancelTry hold={hold} onError={setError} className="min-h-11 rounded-full px-4 font-medium underline underline-offset-3" />}{!busy && <button className="grid h-11 w-11 place-items-center rounded-full text-xl hover:bg-white/10" aria-label="Dismiss" onClick={() => setDone(null)}>×</button>}</div>
       </div>}
 
       <nav aria-label="Main" className="fixed inset-x-0 bottom-0 z-10 rounded-t-3xl border-t border-line/60 bg-white/95 pb-[env(safe-area-inset-bottom)] shadow-[0_-5px_20px_-5px_rgb(60_10_10/.12)] backdrop-blur-sm lg:hidden">
@@ -221,7 +225,7 @@ export function Wardrobe({ user, pieces: first, brands, brand: firstBrand, total
             : <label className="grid aspect-[3/4] place-content-center justify-items-center gap-2 rounded-3xl bg-brand p-2 text-center text-sm font-medium text-white hover:bg-brand-dark has-focus-visible:outline-2"><Icon name="scan" size={28} />{uploading ? "Checking…" : "Take a photo"}<input type="file" accept="image/*" capture="environment" className="sr-only" disabled={uploading} onChange={(e) => { void upload(e.target.files?.[0]); e.target.value = ""; }} /></label>}</li>
           <li><label className="grid aspect-[3/4] place-content-center justify-items-center gap-2 rounded-3xl border-2 border-dashed border-brand/40 p-2 text-center text-sm font-medium text-brand hover:bg-cream has-focus-visible:outline-2"><Icon name="plus" size={28} />{uploading ? "Checking…" : "Choose a photo"}<input type="file" accept={PHOTO_TYPES} className="sr-only" disabled={uploading} onChange={(e) => { void upload(e.target.files?.[0]); e.target.value = ""; }} /></label></li>
           {photos.map((p, i) => <li key={p.id}>
-            <button onClick={() => { setPhoto(p); setBase(null); setDone(null); setPanel(""); const w = waiting.current; waiting.current = null; if (w) void start(w, p, null); }} aria-label={`Use photo ${i + 1}`} aria-pressed={p.id === photo?.id} className={`block w-full overflow-hidden rounded-3xl ring-3 ${p.id === photo?.id ? "ring-brand" : "ring-transparent"}`}><Pic src={p.url} className="aspect-[3/4] w-full" /></button>
+            <button onClick={() => { setPhoto(p); setBase(null); setDone(null); setPanel(""); const w = waiting.current; waiting.current = null; if (w) void start(w, p, null, credits); }} aria-label={`Use photo ${i + 1}`} aria-pressed={p.id === photo?.id} className={`block w-full overflow-hidden rounded-3xl ring-3 ${p.id === photo?.id ? "ring-brand" : "ring-transparent"}`}><Pic src={p.url} className="aspect-[3/4] w-full" /></button>
             <button onClick={() => removePhoto(p)} className="mt-1 min-h-9 w-full text-sm text-muted underline underline-offset-3">Delete</button>
           </li>)}
         </ul>

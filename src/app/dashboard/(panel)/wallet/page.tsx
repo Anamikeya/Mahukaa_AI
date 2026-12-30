@@ -14,7 +14,7 @@ export default async function Page() {
   const rupees = (paise: number) => `${paise < 0 ? "−" : ""}₹${(Math.abs(paise) / 100).toLocaleString("en-IN")}`, free = brand.billing === "trial" || brand.billing === "house";
   return (
     <div className="grid gap-5">
-      <div><h1 className="text-3xl">Wallet</h1><p className="text-muted">Shoppers never pay to use Mahukaa AI. You pay a small fee when one of them is sent to you to buy.</p></div>
+      <div><h1 className="text-3xl">Wallet</h1><p className="text-muted">Shoppers never pay to visit your shop. You pay a small fee when one of them is sent to you to buy.</p></div>
       {!canSell(brand) && <p role="alert" className="rounded-xl bg-[#fdeceb] p-4 text-[#8c1410]">Your Buy buttons are switched off because the wallet is more than ₹{FEES.allowance} below zero. Add money to switch them back on.</p>}
       <section className="grid gap-6 rounded-2xl bg-white p-6 md:grid-cols-3">
         <div><h2 className="font-sans text-base text-muted">Balance</h2><p className={`display text-4xl ${brand.wallet < 0 ? "text-[#8c1410]" : ""}`}>{rupees(brand.wallet)}</p><p className="text-[.95rem] text-muted">{brand.wallet < 0 ? `Buy stays on down to −₹${FEES.allowance}` : "Money you have added, less fees"}</p></div>

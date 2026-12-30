@@ -21,6 +21,8 @@ export const users = mysqlTable("users", {
   /** When the person agreed to photo processing and confirmed they are 18 or older. */
   consentAt: datetime("consent_at"),
   measurements: json("measurements").$type<Measurements>(),
+  /** Try-ons this shopper has bought. Used after the day's free ones; they do not expire. */
+  credits: int("credits").notNull().default(0),
   createdAt: created(),
 }, (t) => [uniqueIndex("users_email").on(t.email)]);
 
@@ -51,7 +53,7 @@ export const brands = mysqlTable("brands", {
   domains: json("domains").$type<string[]>().notNull(),
   sizeChart: json("size_chart").$type<SizeRow[]>().notNull(),
   plan: varchar("plan", { length: 12 }).notNull().default("trial"),
-  /** trial | active | past_due | cancelled | house (billed outside the platform; quota resets monthly) */
+  /** trial | active | past_due | cancelled | house (billed outside the platform; quota resets monthly) | month (paid for one month, does not renew) */
   billing: varchar("billing", { length: 12 }).notNull().default("trial"),
   periodStart: datetime("period_start").notNull(),
   periodEnd: datetime("period_end").notNull(),
@@ -123,6 +125,13 @@ export const tryons = mysqlTable("tryons", {
   shareViews: int("share_views").notNull().default(0),
   /** Ids of the other pieces worn in the same picture: shoes, jewellery and so on. One try-on, however many pieces. */
   extras: json("extras").$type<number[]>(),
+  /**
+   * What paid for it when it was not the plan, so it can be given back: credit (bought by the shopper; counts toward neither
+   * their free try-ons nor the brand's plan) | bonus (one of the seller's extra try-ons).
+   */
+  fund: varchar("fund", { length: 6 }).notNull().default(""),
+  /** When the paid drawing began. Until then it can be cancelled at no cost to anyone. */
+  drawingAt: datetime("drawing_at"),
   /** How the shopper has arranged this look in the editor. */
   layers: json("layers").$type<Design>(),
   createdAt: created(),
@@ -154,6 +163,20 @@ export const ledger = mysqlTable("ledger", {
   ref: varchar("ref", { length: 60 }),
   createdAt: created(),
 }, (t) => [index("ledger_brand").on(t.brandId, t.createdAt), uniqueIndex("ledger_ref").on(t.ref)]);
+
+/** One-time payments that are not wallet money: a shopper's try-ons, or one month of a seller's plan. */
+export const payments = mysqlTable("payments", {
+  id: id(),
+  /** The Razorpay order, so nothing can be given twice for one payment. */
+  ref: varchar("ref", { length: 60 }).notNull(),
+  kind: varchar("kind", { length: 8 }).notNull(), // credits | month
+  userId: int("user_id"),
+  brandId: int("brand_id"),
+  /** What was paid, in paise, GST included. */
+  amount: int("amount").notNull(),
+  note: varchar("note", { length: 200 }).notNull(),
+  createdAt: created(),
+}, (t) => [uniqueIndex("payments_ref").on(t.ref), index("payments_user").on(t.userId), index("payments_brand").on(t.brandId)]);
 
 /** Pieces a shopper saved for later. */
 export const likes = mysqlTable("likes", {

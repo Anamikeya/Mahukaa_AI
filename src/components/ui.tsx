@@ -1,6 +1,7 @@
 "use client";
 import Link from "next/link";
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
+import { api, message } from "./client";
 
 export function Dialog({ open, onClose, label, className = "", children }: { open: boolean; onClose: () => void; label: string; className?: string; children: React.ReactNode }) {
   const ref = useRef<HTMLDialogElement>(null);
@@ -14,6 +15,17 @@ export function Dialog({ open, onClose, label, className = "", children }: { ope
       </>}
     </dialog>
   );
+}
+/** A try-on that can still be stopped: where to ask, and until when. */
+export type Hold = { path: string; until: number; token?: string };
+export const holdFor = (path: string, ms: number | undefined, token?: string): Hold | null => (ms ? { path: `${path}/cancel`, until: Date.now() + ms - 400, token } : null);
+/** Cancel, for the few seconds before the picture is paid for. Then it goes away by itself. */
+export function CancelTry({ hold, onError, className = "btn btn-quiet" }: { hold: Hold | null; onError: (text: string) => void; className?: string }) {
+  const [now, setNow] = useState(0), [asked, setAsked] = useState("");
+  useEffect(() => { if (!hold) return; const tick = () => setNow(Date.now()), first = setTimeout(tick), t = setInterval(tick, 250); return () => { clearTimeout(first); clearInterval(t); }; }, [hold]);
+  if (!hold || !now || now >= hold.until) return null;
+  const left = Math.ceil((hold.until - now) / 1000);
+  return <button className={className} disabled={asked === hold.path} aria-label="Cancel this try-on" onClick={async () => { setAsked(hold.path); try { await api(hold.path, { method: "POST", token: hold.token }); } catch (e) { onError(message(e)); } }}>{asked === hold.path ? "Cancelling…" : `Cancel (${left})`}</button>;
 }
 export const Alert = ({ children }: { children: React.ReactNode }) => children ? <p role="alert" className="rounded-lg bg-[#fdeceb] px-3 py-2 text-[#8c1410]">{children}</p> : null;
 /** The icon files come from the design, drawn upside down there, and take the colour of the text around them. */

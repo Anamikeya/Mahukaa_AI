@@ -8,7 +8,7 @@ import sharp from "sharp";
 import { expect } from "vitest";
 import { Mahukaa } from "../sdk/src/index";
 import { closeDb, db } from "../src/db";
-import { apiKeys, brands, clicks, garments, ledger, likes, photos, tryons, users } from "../src/db/schema";
+import { apiKeys, brands, clicks, garments, ledger, likes, payments, photos, tryons, users } from "../src/db/schema";
 
 export const BASE = process.env.SITE_URL ?? "http://localhost:3200", run = randomBytes(5).toString("hex"), mail = (n: string) => `e2e-${run}-${n}@example.test`;
 export const pic = (color: string, w = 600, h = 800) => sharp({ create: { width: w, height: h, channels: 3, background: color } }).jpeg().toBuffer();
@@ -50,6 +50,7 @@ export async function cleanUp() {
   }
   if (mine.length) {
     for (const p of await db.select().from(photos).where(inArray(photos.userId, mine))) await rm("private", p.file);
+    await db.delete(payments).where(inArray(payments.userId, mine));
     await db.delete(likes).where(inArray(likes.userId, mine));
     await db.delete(photos).where(inArray(photos.userId, mine)); await db.delete(brands).where(inArray(brands.ownerId, mine)); await db.delete(users).where(inArray(users.id, mine));
   }

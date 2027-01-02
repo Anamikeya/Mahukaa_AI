@@ -1,13 +1,14 @@
 import { createHmac } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import { planChange, validHmac } from "@/lib/billing";
-import { mixBrands, searchClothes } from "@/lib/closet";
+import { catalog, mixBrands, searchClothes } from "@/lib/closet";
 import { parseCsv } from "@/lib/csv";
 import { cleanPerson, fetchImage, isPublicIp } from "@/lib/images";
 import { safeNext } from "@/lib/next";
 import { judge, tryonPrompt, trimTo } from "@/lib/ai";
-import { outfit } from "@/lib/kinds";
-import { canSell, creditProfit, CREDITS, FEES, isLive, nextMonth, PAID, PLANS, profit, quotaStart } from "@/lib/plans";
+import { placeOn } from "@/lib/place";
+import { MAX_PIECES, outfit, spotsOf, wayOf, wearWith } from "@/lib/kinds";
+import { canSell, creditProfit, CREDITS, FEES, isLive, nextMonth, PAID, PLANS, profit, quotaStart, welcome } from "@/lib/plans";
 import { poseHint, type Point } from "@/lib/pose";
 import { DEFAULT_CHART, suggestSize } from "@/lib/size";
 import { checkSigned, isFileName, signedUrl } from "@/lib/storage";
@@ -58,6 +59,37 @@ describe("plans", () => {
     expect(k("jewel", "shoes", "full")).toEqual(["full", "shoes", "jewel"]); expect(k("bottom", "top", "extra")).toEqual(["top", "bottom", "extra"]); expect(k("shoes")).toEqual(["shoes"]);
     expect(k("full", "top")).toBeNull(); expect(k("shoes", "shoes")).toBeNull(); expect(k()).toBeNull();
   });
+  it("knows where each piece is worn", () => {
+    const at = (category: string, title: string, tags = "") => spotsOf({ category, title, tags }).join();
+    for (const [title, spot] of [["Jhumka Earrings", "ears"], ["Nose ring", "nose"], ["Diamond Ring", "fingers"], ["Chain bracelet", "wrist"], ["Kundan choker necklace", "neck"], ["Maang Tikka", "forehead"], ["Silver payal", "ankles"], ["Toe ring", "ankles"], ["Ear cuffs", "ears"], ["Gold bangles", "wrist"], ["Pearl studs", "ears"]]) expect(at("jewel", title), title).toBe(spot);
+    expect(at("jewel", "Necklace set with earrings").split(",").sort()).toEqual(["ears", "neck"]);
+    expect(at("jewel", "Bridal beauty", "gold,bangles")).toBe("wrist"); expect(at("jewel", "Bridal beauty")).toBe("jewel");
+    expect(at("extra", "Silk dupatta")).toBe("drape"); expect(at("extra", "Potli bag")).toBe("bag"); expect(at("full", "Kurta with dupatta")).toBe("full");
+  });
+  it("wears ten pieces in different places, and swaps those that share one", () => {
+    const P = (category: string, title: string) => ({ category, title }), ten = [P("top", "Kurti"), P("bottom", "Palazzo"), P("shoes", "Juttis"), P("jewel", "Jhumka"), P("jewel", "Choker"), P("jewel", "Bangles"), P("jewel", "Maang tikka"), P("extra", "Dupatta"), P("extra", "Clutch bag"), P("extra", "Belt")];
+    expect(ten).toHaveLength(MAX_PIECES); expect(outfit(ten)).toHaveLength(10); expect(outfit([...ten, P("extra", "Watch")])).toBeNull(); expect(wearWith(ten, P("extra", "Watch"))).toBeNull();
+    expect(outfit([P("jewel", "Jhumka"), P("jewel", "Gold studs")])).toBeNull();
+    expect(wearWith(ten, P("jewel", "Gold studs"))!.map((p) => p.title)).not.toContain("Jhumka"); expect(wearWith(ten, P("full", "Saree"))!.map((p) => p.category)).not.toContain("top");
+    const say = tryonPrompt(outfit(ten)!.map((p) => (p.title === "Dupatta" ? { ...p, way: "left" } : p)));
+    expect(say).toContain("must show all 10"); expect(say).toContain("the customer's own left"); expect(say).toContain("jewellery for the neck"); expect(say).toContain("on both ears");
+    expect(wayOf(P("extra", "Dupatta"), "in")).toBeUndefined(); // a way that belongs to another kind of piece is ignored
+  });
+  it("lays pieces on the right part of the body", () => {
+    const at: Record<number, [number, number]> = { 0: [300, 100], 2: [310, 90], 5: [290, 90], 7: [330, 100], 8: [270, 100], 11: [370, 200], 12: [230, 200], 15: [400, 440], 16: [200, 440], 19: [405, 470], 20: [195, 470], 23: [345, 420], 24: [255, 420], 27: [335, 780], 28: [265, 780] };
+    const body = Array.from({ length: 33 }, (_, i) => ({ x: at[i]?.[0] ?? 300, y: at[i]?.[1] ?? 300 })), cut = { x: 0, y: 0, w: 200, h: 200 }, put = (category: string, title: string, way?: string, c = cut) => placeOn({ category, title, way }, body, c), cx = (b: { x: number; w: number }) => b.x + b.w / 2;
+    expect(put("jewel", "Jhumka")).toHaveLength(2); expect(put("jewel", "Bangles")).toHaveLength(2); expect(put("jewel", "Bangles", "left").map(cx)).toEqual([400]);
+    expect(cx(put("extra", "Dupatta", "left")[0])).toBe(370); expect(cx(put("extra", "Dupatta", "right")[0])).toBe(230);
+    const shoes = put("shoes", "Heels")[0]; expect(shoes.y + shoes.h / 2).toBeGreaterThan(780); expect(put("jewel", "Choker")[0].y).toBeLessThan(200);
+    const same = placeOn({ category: "top" }, body, { x: 200, y: 180, w: 200, h: 260 }, body)[0]; expect(Math.round(same.x)).toBe(200); expect(Math.round(same.w)).toBe(200); // the same body gives the same place
+  });
+  it("checks each piece by itself and says which one to put right", () => {
+    const good = { same_person: true, wearing_the_product: true, colours_match: true, exactly_one_person: true, body_looks_natural: true, fully_clothed: true, same_framing: true, problems: [] }, items = [{ category: "full", title: "Saree" }, { category: "jewel", title: "Jhumka" }, { category: "shoes", title: "Heels" }];
+    const see = (i: number, o = {}) => ({ product: i, seen: "yes" as const, looks_right: true, worn_right: true, ...o });
+    expect(judge({ ...good, pieces: [see(1), see(2), see(3, { seen: "out_of_frame" })] }, items)).toMatchObject({ ok: true, failed: [] });
+    const lost = judge({ ...good, pieces: [see(1), see(2, { seen: "no" }), see(3)] }, items); expect(lost).toMatchObject({ ok: false, unsafe: false, failed: ["missing:ears"] }); expect(lost.fix[0]).toContain("Product 2"); expect(lost.fix[0]).toContain("ears");
+    expect(judge({ ...good, pieces: [see(1), see(2, { looks_right: false }), see(3)] }, items)).toMatchObject({ ok: true, failed: ["design:ears"] }); // small differences are not worth a second picture
+  });
   it("retries a try-on only for serious faults, and never shows an unclothed one", () => {
     const good = { same_person: true, wearing_the_product: true, colours_match: true, exactly_one_person: true, body_looks_natural: true, fully_clothed: true, same_framing: true, problems: [] };
     expect(judge(null)).toMatchObject({ ok: true, unsafe: false }); expect(judge(good)).toMatchObject({ ok: true, score: 17, fix: [] });
@@ -96,8 +128,29 @@ describe("razorpay", () => {
 });
 
 describe("closet", () => {
-  const row = (id: number, brand: number, title: string, price: number | null = null, tags = "") => ({ g: { id, title, tags, price, category: "full" }, b: { id: brand, name: `Brand${brand}` } });
-  it("takes turns between brands", () => expect(mixBrands([row(1, 2, "a"), row(2, 1, "b"), row(3, 1, "c"), row(4, 1, "d")]).map((r) => r.g.id)).toEqual([4, 1, 3, 2]));
+  const row = (id: number, brand: number, title: string, price: number | null = null, tags = "") => ({ g: { id, title, tags, price, category: "full", featuredUntil: null as Date | null }, b: { id: brand, name: `Brand${brand}`, slug: `brand${brand}`, billing: "active", createdAt: new Date(0) } });
+  const DAY = 86_400_000, at = 20_000 * DAY;
+  it("takes turns between brands, newest pieces first", () => {
+    const ids = mixBrands([row(1, 2, "a"), row(2, 1, "b"), row(3, 1, "c"), row(4, 1, "d")], at).map((r) => r.g.id);
+    expect(ids.slice(0, 2).sort()).toEqual([1, 4]); expect(ids.slice(2)).toEqual([3, 2]);
+  });
+  it("puts brands that just joined first, for 30 days, but never our own", () => {
+    const joined = (b: number, days: number, billing = "trial") => { const r = row(b, b, "x"); return { ...r, b: { ...r.b, billing, createdAt: new Date(at - days * DAY) } }; };
+    for (let d = 0; d < 20; d++) expect(mixBrands([joined(1, 60 - d), joined(2, 31 - d, "active"), joined(3, 5 - d), joined(4, 1 - d, "house")], at + d * DAY)[0].b.id).toBe(3);
+    expect(mixBrands([joined(3, 31), joined(4, 40)], at)).toHaveLength(2);
+  });
+  it("gives every brand a turn at the top", () => {
+    const rows = Array.from({ length: 8 }, (_, i) => row(i + 1, i + 1, "x")), first = new Map<number, number>();
+    for (let d = 0; d < 400; d++) { const id = mixBrands(rows, at + d * DAY)[0].b.id; first.set(id, (first.get(id) ?? 0) + 1); }
+    expect(first.size).toBe(8); expect(Math.min(...first.values())).toBeGreaterThan(25); // an even share would be 50
+  });
+  it("filters, sorts and counts what else could be picked", () => {
+    const all = [row(1, 1, "Red Kurta", 99900, "sale"), row(2, 1, "Blue Gown", 500000, "Wedding,new"), row(3, 2, "Red Saree", 250000, "wedding"), row(4, 2, "Shawl")];
+    const ids = (f: Parameters<typeof catalog>[1]) => catalog(all, f).rows.map((r) => r.g.id);
+    expect(ids({ cap: 2500 }).sort()).toEqual([1, 3]); expect(ids({ tag: "wedding", sort: "low" })).toEqual([3, 2]); expect(ids({ sort: "high" })).toEqual([2, 3, 1, 4]); expect(ids({ sort: "low" })).toEqual([1, 3, 2, 4]); expect(ids({ brands: ["brand2"], sort: "new" })).toEqual([4, 3]); expect(ids({ q: "red", brands: ["brand1"] })).toEqual([1]);
+    const { facets } = catalog(all, { brands: ["brand1"] }); expect(facets.brands).toEqual({ brand1: 2, brand2: 2 }); expect(facets.kinds).toEqual({ full: 2 }); expect(facets.tags).toEqual({ sale: 1, wedding: 1 });
+  });
+  it("gives founding brands more, then the usual trial", () => { expect(welcome(0)).toMatchObject({ left: 10, days: 30, tryons: 50, bonus: 25 }); expect(welcome(10)).toMatchObject({ left: 0, days: 14, tryons: 25, bonus: 0 }); });
   it("understands words and a budget", () => {
     const all = [row(1, 1, "Red Anarkali", 249900, "wedding"), row(2, 1, "Red Kurta", 99900), row(3, 1, "Blue Gown", 500000, "wedding")];
     expect(searchClothes(all, "red under ₹1,500").map((r) => r.g.id)).toEqual([2]);

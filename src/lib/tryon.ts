@@ -7,6 +7,7 @@ import { brands, garments, photos, tryons, users, type Brand, type Garment, type
 import { BUSY, briefGarment, dress, provider, type Made } from "./ai";
 import { newId, requireUser } from "./auth";
 import { HttpError } from "./http";
+import { samePlace } from "./kinds";
 import { isLive, planOf, quotaStart } from "./plans";
 import { read, remove, save, signedUrl } from "./storage";
 
@@ -33,7 +34,7 @@ export async function leftFor(userId: number) {
 export const noneLeft = () => new HttpError(429, `You have used today's ${shopperLimit()} free try-ons. Get more from your profile, or come back tomorrow.`, "daily_limit");
 
 /** `credit`: the shopper agreed to use one they bought, because the brand has none left. */
-type Start = { credit?: boolean; garment: Garment; extras?: Garment[]; userId?: number; guestId?: string; photoId?: number; baseId?: number; ip?: string } & ({ source: "wardrobe" | "widget" | "api"; person: Buffer } | { source: "edit"; make: () => Promise<Made> });
+type Start = { credit?: boolean; garment: Garment; extras?: Garment[]; /** How each piece is worn, by garment id. */ ways?: Record<string, string>; userId?: number; guestId?: string; photoId?: number; baseId?: number; ip?: string } & ({ source: "wardrobe" | "widget" | "api"; person: Buffer } | { source: "edit"; make: () => Promise<Made> });
 
 /** Checks every limit, records the try-on, and makes the image after the response has been sent. */
 export async function startTryon(a: Start): Promise<Tryon> {
@@ -69,12 +70,12 @@ export async function startTryon(a: Start): Promise<Tryon> {
     if (!(paid && process.env.RAZORPAY_KEY_ID?.startsWith("rzp_live_")) && await count(and(gte(tryons.createdAt, new Date(Date.now() - DAY)), ne(tryons.status, "failed"))) >= platformLimit()) {
       console.error("TRYON_DAILY_BUDGET reached"); throw new HttpError(503, BUSY, "busy");
     }
-    await tx.insert(tryons).values({ publicId, brandId: brand.id, garmentId: a.garment.id, source: a.source, userId: a.userId, guestId: a.guestId, photoId: a.photoId, baseId: a.baseId, ip: a.ip, extras: a.extras?.length ? a.extras.map((g) => g.id) : null, demo: provider() === "mock", fund: paid ? "credit" : bonus ? "bonus" : "" });
+    await tx.insert(tryons).values({ publicId, brandId: brand.id, garmentId: a.garment.id, source: a.source, userId: a.userId, guestId: a.guestId, photoId: a.photoId, baseId: a.baseId, ip: a.ip, extras: a.extras?.length ? a.extras.map((g) => g.id) : null, ways: Object.keys(a.ways ?? {}).length ? a.ways : null, demo: provider() === "mock", fund: paid ? "credit" : bonus ? "bonus" : "" });
     return (await tx.select().from(tryons).where(eq(tryons.publicId, publicId)))[0];
   });
   after(async () => {
     try {
-      const pause = new Promise((r) => setTimeout(r, hold)), pieces = a.source === "edit" ? null : await describe([a.garment, ...(a.extras ?? [])]);
+      const pause = new Promise((r) => setTimeout(r, hold)), pieces = a.source === "edit" ? null : await describe([a.garment, ...(a.extras ?? [])], a.ways);
       await pause;
       const [go] = await db.update(tryons).set({ drawingAt: new Date() }).where(waiting(row));
       if (!go.affectedRows) return; // cancelled in time, so no picture is asked for
@@ -86,12 +87,12 @@ export async function startTryon(a: Start): Promise<Tryon> {
 }
 
 /** Loads the product photos, and reads each product's description the first time it is tried on. */
-const describe = (pieces: Garment[]) =>
+const describe = (pieces: Garment[], ways?: Record<string, string>) =>
   Promise.all(pieces.map(async (g) => {
     const image = await read("garments", g.image);
     let brief = g.brief;
     if (!brief && provider() !== "mock" && (brief = await briefGarment(image, g.category))) await db.update(garments).set({ brief }).where(and(eq(garments.id, g.id), eq(garments.image, g.image)));
-    return { image, category: g.category, brief };
+    return { image, category: g.category, title: g.title, tags: g.tags, way: ways?.[g.id], brief };
   }));
 
 const waiting = (t: Tryon) => and(eq(tryons.id, t.id), eq(tryons.status, "processing"), isNull(tryons.drawingAt));
@@ -133,8 +134,8 @@ export async function wornIn(t: Tryon) {
   const worn: { g: Garment; b: Brand }[] = [];
   for (let at: Tryon | undefined = t, i = 0; at && i < 4; i++) {
     const [r] = await db.select({ g: garments, b: brands }).from(garments).innerJoin(brands, eq(brands.id, garments.brandId)).where(eq(garments.id, at.garmentId));
-    if (r && !worn.some((w) => w.g.category === r.g.category)) worn.push(r);
-    if (at.extras?.length) for (const x of await db.select({ g: garments, b: brands }).from(garments).innerJoin(brands, eq(brands.id, garments.brandId)).where(inArray(garments.id, at.extras))) if (!worn.some((w) => w.g.category === x.g.category)) worn.push(x);
+    if (r && !worn.some((w) => samePlace(w.g, r.g))) worn.push(r);
+    if (at.extras?.length) for (const x of await db.select({ g: garments, b: brands }).from(garments).innerJoin(brands, eq(brands.id, garments.brandId)).where(inArray(garments.id, at.extras))) if (!worn.some((w) => samePlace(w.g, x.g))) worn.push(x);
     if (!r || r.g.category === "full" || !at.baseId) break;
     [at] = await db.select().from(tryons).where(eq(tryons.id, at.baseId));
   }

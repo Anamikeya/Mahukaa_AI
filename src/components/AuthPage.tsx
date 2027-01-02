@@ -1,4 +1,5 @@
 "use client";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { AuthForm } from "./AuthForm";
 import { Logo } from "./ui";
@@ -9,6 +10,7 @@ export const Shell = ({ children }: { children: React.ReactNode }) => (
   </main>
 );
 export function AuthPage({ start, next }: { start: "signup" | "login"; next: string }) {
-  const router = useRouter();
-  return <Shell><AuthForm start={start} onDone={() => { router.push(next); router.refresh(); }} /></Shell>;
+  const router = useRouter(), brand = next.startsWith("/dashboard");
+  return <Shell><AuthForm key={String(brand)} start={start} brand={brand} onDone={() => { router.push(next); router.refresh(); }} />
+    <p className="mt-5 border-t border-line pt-4 text-center text-muted">{brand ? <>Here to try on clothes? <Link href="/tryon" className="link">Open wardrobe</Link></> : <>Do you sell clothes? <Link href="/login?next=/dashboard" className="link">Brand login</Link></>}</p></Shell>;
 }

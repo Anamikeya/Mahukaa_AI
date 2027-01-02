@@ -1,0 +1,1 @@
+ALTER TABLE `tryons` ADD COLUMN IF NOT EXISTS `ways` json;

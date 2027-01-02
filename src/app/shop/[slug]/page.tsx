@@ -24,7 +24,7 @@ export default async function Page({ params }: Props) {
   const b = rows[0].b, rupees = (paise: number) => `₹${(paise / 100).toLocaleString("en-IN")}`;
   return (
     <div className="min-h-dvh bg-cream pb-16">
-      <header className="wrap flex min-h-16 items-center justify-between"><Logo /><Link href={`/tryon?brand=${slug}&view=closet`} className="btn">Open in wardrobe</Link></header>
+      <header className="wrap flex min-h-16 items-center justify-between"><Logo /><Link href={`/tryon?view=brand&brand=${slug}`} className="btn">Open in wardrobe</Link></header>
       <main className="wrap pt-4">
         <div className="rounded-[2rem] bg-gradient-to-r from-blush to-white p-6 shadow-soft md:p-10">
           <p className="text-sm text-muted">Shop</p><h1 className="text-3xl font-bold md:text-5xl">{b.name}</h1>

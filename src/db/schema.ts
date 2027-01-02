@@ -125,6 +125,8 @@ export const tryons = mysqlTable("tryons", {
   shareViews: int("share_views").notNull().default(0),
   /** Ids of the other pieces worn in the same picture: shoes, jewellery and so on. One try-on, however many pieces. */
   extras: json("extras").$type<number[]>(),
+  /** How the shopper asked for pieces to be worn, by garment id: { "12": "left" }. */
+  ways: json("ways").$type<Record<string, string>>(),
   /**
    * What paid for it when it was not the plan, so it can be given back: credit (bought by the shopper; counts toward neither
    * their free try-ons nor the brand's plan) | bonus (one of the seller's extra try-ons).

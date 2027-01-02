@@ -64,6 +64,13 @@
       "when": 1798576033498,
       "tag": "0008_credits",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "5",
+      "when": 1798784367438,
+      "tag": "0009_ways",
+      "breakpoints": true
     }
   ]
 }

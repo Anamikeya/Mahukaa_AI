@@ -11,6 +11,7 @@ for (const f of fs.readFileSync("prebuilt.list", "utf8").split("\n").filter(Bool
   fs.mkdirSync(path.dirname(`${out}/${f}`), { recursive: true });
   fs.copyFileSync(f, `${out}/${f}`);
 }
+fs.cpSync("drizzle", `${out}/drizzle`, { recursive: true }); // the server updates the database from these when it starts
 fs.cpSync("public", `${out}/public`, { recursive: true });
 fs.cpSync(".next/static", `${out}/.next/static`, { recursive: true });
 console.log("The finished build is in place.");

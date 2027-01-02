@@ -41,6 +41,13 @@ export type PlanId = keyof typeof PLANS;
 export const PAID = ["starter", "growth", "scale"] as const;
 export type PaidPlan = (typeof PAID)[number];
 export const TRIAL_DAYS = 14;
+/** The first brands to join get a longer trial with more try-ons. It costs us at most places x 50 pictures. */
+export const FOUNDING = { places: 10, days: 30, extraTryons: 25 } as const;
+/** What a brand joining now gets, given how many have joined already. */
+export function welcome(joined: number) {
+  const left = Math.max(0, FOUNDING.places - joined);
+  return left ? { left, days: FOUNDING.days, tryons: PLANS.trial.tryons + FOUNDING.extraTryons, bonus: FOUNDING.extraTryons } : { left, days: TRIAL_DAYS, tryons: PLANS.trial.tryons, bonus: 0 };
+}
 const DAY = 86_400_000;
 /** A failed renewal keeps working for a few days while Razorpay retries the card. */
 const GRACE = 3 * DAY;

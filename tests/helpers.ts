@@ -34,6 +34,7 @@ export async function makeBrand() {
   const sk = (await owner.call("/api/brand/keys", { json: { kind: "secret" } })).body.key as string;
   const brandId = (await db.select().from(brands).where(eq(brands.name, `E2E ${run}`)))[0].id;
   const pk = (await db.select().from(apiKeys).where(and(eq(apiKeys.brandId, brandId), eq(apiKeys.kind, "public"))))[0].display;
+  await db.update(brands).set({ bonusTryons: 0 }).where(eq(brands.id, brandId)); // some tests count the plan's own try-ons only
   const api = new Mahukaa({ apiKey: sk, baseUrl: BASE });
   const g = await api.garments.upsert({ sku: "RED/01", title: "Test Anarkali", price: 2499.5, tags: ["wedding"], product_url: "https://shop.example.com/red", image: await pic("#a00") });
   expect(g).toMatchObject({ sku: "RED/01", price: 2499.5, category: "full", status: "active" });

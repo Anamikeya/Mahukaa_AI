@@ -3,6 +3,7 @@ import { and, desc, eq, gte, isNotNull, ne, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { clicks, garments, likes, tryons } from "@/db/schema";
 import { pageBrand } from "@/lib/auth";
+import { isNewBrand, spotlightEnds } from "@/lib/closet";
 import { countGarments } from "@/lib/garments";
 import { canSell, planOf, quotaStart } from "@/lib/plans";
 import { siteUrl } from "@/lib/site";
@@ -32,7 +33,7 @@ export default async function Page() {
       {!canSell(brand) && <p role="alert" className="rounded-xl bg-[#fdeceb] p-4 text-[#8c1410]">Your Buy buttons are switched off because your wallet has run out. <Link href="/dashboard/wallet" className="underline">Add money</Link> to switch them back on.</p>}
       {count > 0 && <section className="rounded-2xl bg-white p-6">
         <h2 className="text-2xl">Your shop</h2>
-        {brand.status === "approved" && brand.inWardrobe ? <><p className="text-muted">Your own page with every piece, ready to try on and buy. Put this link in your Instagram bio, WhatsApp status or on a card.</p><p className="mt-3 flex flex-wrap items-center gap-3"><a className="link break-all" href={`/shop/${brand.slug}`} target="_blank" rel="noopener">{siteUrl()}/shop/{brand.slug}</a></p></>
+        {brand.status === "approved" && brand.inWardrobe ? <><p className="text-muted">Your own page with every piece, ready to try on and buy. Put this link in your Instagram bio, WhatsApp status or on a card.</p><p className="mt-3 flex flex-wrap items-center gap-3"><a className="link break-all" href={`/shop/${brand.slug}`} target="_blank" rel="noopener">{siteUrl()}/shop/{brand.slug}</a></p>{isNewBrand(brand) && <p className="mt-3 rounded-lg bg-blush px-3 py-2">You are in the new brand spotlight at the top of the Shop until {nice(spotlightEnds(brand).toISOString())}. Add your best photos now, so shoppers see them first.</p>}</>
           : <p className="text-muted">{brand.status === "approved" ? "Turn on “Show my clothes in the public wardrobe” in Settings to get your shop page." : "Your shop page opens as soon as we have reviewed your brand."}</p>}
         {!brand.whatsapp && !brand.website && <p className="mt-3 rounded-lg bg-blush px-3 py-2">Shoppers cannot buy yet. <Link href="/dashboard/settings" className="link">Add your WhatsApp number</Link> so they can order from you.</p>}
         {brand.whatsapp && <p className="mt-3 text-[.95rem] text-muted">Pieces without a link to buy are ordered on WhatsApp, on +{brand.whatsapp}.</p>}

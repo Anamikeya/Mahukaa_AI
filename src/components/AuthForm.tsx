@@ -5,7 +5,7 @@ import { api, message } from "./client";
 import { Alert } from "./ui";
 
 /** Sign up or log in, on its own page or inside the wardrobe without leaving it. */
-export function AuthForm({ start = "signup", onDone }: { start?: "signup" | "login"; onDone: () => void }) {
+export function AuthForm({ start = "signup", brand = false, onDone }: { start?: "signup" | "login"; /** For people coming to sell. */ brand?: boolean; onDone: () => void }) {
   const [mode, setMode] = useState(start), [error, setError] = useState(""), [busy, setBusy] = useState(false);
   const signup = mode === "signup";
   async function submit(e: React.FormEvent<HTMLFormElement>) {
@@ -19,7 +19,7 @@ export function AuthForm({ start = "signup", onDone }: { start?: "signup" | "log
   }
   return (
     <form onSubmit={submit} className="grid gap-4">
-      <h1 className="text-3xl">{signup ? "Create your wardrobe" : "Welcome back"}</h1>
+      <div><h1 className="text-3xl">{brand ? signup ? "Open your shop" : "Brand login" : signup ? "Create your wardrobe" : "Welcome back"}</h1>{brand && <p className="mt-1 text-muted">{signup ? "Create your account first. Your brand details come next." : "Manage your clothes, wallet and plan."}</p>}</div>
       {signup && <label className="field">Name<input name="name" className="input" autoComplete="name" required maxLength={80} /></label>}
       <label className="field">Email<input name="email" type="email" className="input" autoComplete="email" required /></label>
       <label className="field">Password<input name="password" type="password" className="input" autoComplete={signup ? "new-password" : "current-password"} minLength={signup ? 8 : undefined} required />{signup && <span className="font-normal text-muted">At least 8 characters</span>}</label>

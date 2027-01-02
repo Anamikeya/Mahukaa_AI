@@ -6,11 +6,11 @@ import { Shell } from "../AuthPage";
 import { api, message } from "../client";
 import { Alert, Dialog } from "../ui";
 
-export function StartBrand() {
+export function StartBrand({ days, tryons, founding }: { days: number; tryons: number; founding: boolean }) {
   const router = useRouter(), [error, setError] = useState(""), [busy, setBusy] = useState(false);
   return (
     <Shell><form className="grid gap-4" onSubmit={async (e) => { e.preventDefault(); const f = new FormData(e.currentTarget); setBusy(true); setError(""); try { await api("/api/brand", { json: { name: f.get("name"), website: f.get("website") || null, whatsapp: f.get("whatsapp") || null } }); router.push("/dashboard/clothes"); } catch (x) { setError(message(x)); setBusy(false); } }}>
-      <h1 className="text-3xl">Set up your brand</h1><p className="text-muted">Free for 14 days, with 25 try-ons. No card needed.</p>
+      <h1 className="text-3xl">Set up your brand</h1><p className="text-muted">{founding && "You are one of our founding brands. "}Free for {days} days, with {tryons} try-ons. No card needed.</p>
       <label className="field">Brand name<input name="name" className="input" required maxLength={80} /></label>
       <label className="field">Your website, if you have one<input name="website" type="url" className="input" placeholder="https://" /></label>
       <label className="field">WhatsApp number for orders<input name="whatsapp" type="tel" inputMode="tel" className="input" placeholder="98765 43210" autoComplete="tel" /><span className="text-[.95rem] font-normal text-muted">No website? Shoppers press Buy and message you here. Give at least one of the two.</span></label>
